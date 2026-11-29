@@ -628,7 +628,7 @@ private struct SidebarRow: View {
 
     private var label: some View {
         HStack(spacing: 8) {
-            SidebarTile(symbol: symbol)
+            SidebarTile(symbol: symbol, boxable: true)
             SidebarTitleLabel(
                 title: title,
                 isSelected: isSelected,
@@ -792,7 +792,7 @@ private struct CombinedSidebarRow: View {
         isHovered: Bool
     ) -> some View {
         HStack(spacing: 8) {
-            SidebarTile(symbol: session.sidebarIcon)
+            SidebarTile(symbol: session.sidebarIcon, boxable: true)
             SidebarTitleLabel(
                 title: session.displayTitle,
                 isSelected: isSelected,
@@ -849,7 +849,7 @@ private struct FolderSidebarRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            SidebarTile(symbol: "folder.fill")
+            SidebarTile(symbol: "folder.fill", boxable: true)
 
             SidebarTitleLabel(
                 title: folder.name,
@@ -1272,12 +1272,55 @@ final class SidebarInlineNameView: NSTextView {
 struct SidebarTile: View {
     let symbol: TerminalProgramIcon
     var size: CGFloat = 20
+    var boxable = false
+
+    @Environment(\.colorScheme) private var colorScheme
+    @AppStorage(SidebarDefaults.boxedIcons) private var boxesIcons = true
 
     var body: some View {
-        TerminalProgramIconView(icon: symbol, size: size * 0.76, tint: .primary.opacity(0.78))
+        if boxable && boxesIcons {
+            box
+        } else {
+            glyph(size: size * 0.76, tint: .primary.opacity(0.78))
+                .frame(width: size, height: size)
+        }
+    }
+
+    private func glyph(size: CGFloat, tint: Color) -> some View {
+        TerminalProgramIconView(icon: symbol, size: size, tint: tint)
             .id(symbol)
             .transition(.opacity)
             .animation(.easeOut(duration: 0.12), value: symbol)
+    }
+
+    private var box: some View {
+        let style = IconBoxStyle(dark: colorScheme == .dark)
+        let shape = RoundedRectangle(cornerRadius: size * IconBoxStyle.cornerRatio, style: .continuous)
+        return shape
+            .fill(LinearGradient(
+                colors: [Color(nsColor: style.top), Color(nsColor: style.bottom)],
+                startPoint: .top,
+                endPoint: .bottom
+            ))
+            .overlay {
+                shape.strokeBorder(
+                    LinearGradient(
+                        colors: style.rim.map { Color(nsColor: $0) },
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    lineWidth: IconBoxStyle.rimWidth
+                )
+            }
+            .overlay {
+                glyph(size: size * IconBoxStyle.glyphRatio, tint: Color(nsColor: style.glyph))
+            }
             .frame(width: size, height: size)
+            .shadow(
+                color: Color(nsColor: style.shadow),
+                radius: IconBoxStyle.shadowBlur,
+                x: 0,
+                y: IconBoxStyle.shadowDrop
+            )
     }
 }

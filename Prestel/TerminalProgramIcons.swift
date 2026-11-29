@@ -113,7 +113,69 @@ enum TerminalProgramIconCatalog {
     }
 }
 
+struct IconBoxStyle {
+    static let cornerRatio: CGFloat = 0.235
+    static let glyphRatio: CGFloat = 0.62
+    static let rimWidth: CGFloat = 0.5
+    static let shadowBlur: CGFloat = 1
+    static let shadowDrop: CGFloat = 0.6
+
+    let top: NSColor
+    let bottom: NSColor
+    let rim: [NSColor]
+    let glyph: NSColor
+    let shadow: NSColor
+
+    init(dark: Bool) {
+        top = NSColor(srgbRed: 155 / 255, green: 155 / 255, blue: 160 / 255, alpha: 1)
+        bottom = NSColor(srgbRed: 139 / 255, green: 139 / 255, blue: 144 / 255, alpha: 1)
+        rim = [NSColor(white: 1, alpha: 0.26), NSColor(white: 1, alpha: 0.04), NSColor(white: 1, alpha: 0.08)]
+        glyph = NSColor(white: 0.97, alpha: 1)
+        shadow = NSColor(white: 0, alpha: dark ? 0.5 : 0.28)
+    }
+}
+
 enum TerminalProgramIconArt {
+    /// Draws into an unflipped context only.
+    static func drawBox(_ icon: TerminalProgramIcon, in rect: CGRect) {
+        let dark = NSAppearance.currentDrawing().bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        let style = IconBoxStyle(dark: dark)
+        let radius = rect.width * IconBoxStyle.cornerRatio
+        let path = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
+
+        NSGraphicsContext.saveGraphicsState()
+        let shadow = NSShadow()
+        shadow.shadowColor = style.shadow
+        shadow.shadowBlurRadius = IconBoxStyle.shadowBlur * 2
+        shadow.shadowOffset = NSSize(width: 0, height: -IconBoxStyle.shadowDrop)
+        shadow.set()
+        style.bottom.setFill()
+        path.fill()
+        NSGraphicsContext.restoreGraphicsState()
+
+        NSGradient(starting: style.top, ending: style.bottom)?.draw(in: path, angle: -90)
+
+        let inset = IconBoxStyle.rimWidth / 2
+        let rimPath = NSBezierPath(
+            roundedRect: rect.insetBy(dx: inset, dy: inset),
+            xRadius: radius - inset,
+            yRadius: radius - inset
+        )
+        if let gradient = NSGradient(colors: style.rim), let context = NSGraphicsContext.current?.cgContext {
+            context.saveGState()
+            context.addPath(rimPath.cgPath)
+            context.setLineWidth(IconBoxStyle.rimWidth)
+            context.replacePathWithStrokedPath()
+            context.clip()
+            gradient.draw(in: rect, angle: -90)
+            context.restoreGState()
+        }
+
+        let side = rect.width * IconBoxStyle.glyphRatio
+        let glyphRect = CGRect(x: rect.midX - side / 2, y: rect.midY - side / 2, width: side, height: side)
+        draw(icon, in: glyphRect, color: style.glyph)
+    }
+
     static func draw(_ icon: TerminalProgramIcon, in rect: CGRect, color: NSColor) {
         switch icon {
         case .asset(let key):

@@ -990,7 +990,11 @@ enum TabDragPreview {
         NSColor.controlAccentColor.setFill()
         NSBezierPath(roundedRect: plate, xRadius: plateCornerRadius, yRadius: plateCornerRadius).fill()
 
-        TerminalProgramIconArt.draw(symbol, in: iconRect.insetBy(dx: 3, dy: 3), color: .labelColor)
+        if SidebarDefaults.boxesIcons {
+            TerminalProgramIconArt.drawBox(symbol, in: iconRect)
+        } else {
+            TerminalProgramIconArt.draw(symbol, in: iconRect.insetBy(dx: 3, dy: 3), color: .labelColor)
+        }
 
         let font = NSFont.systemFont(ofSize: 13, weight: .medium)
         let paragraph = NSMutableParagraphStyle()

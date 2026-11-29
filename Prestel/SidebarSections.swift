@@ -138,6 +138,11 @@ final class SidebarGitStatsModel: ObservableObject {
 enum SidebarDefaults {
     static let activityView = "sidebarActivityView"
     static let settledCollapsed = "sidebarSettledCollapsed"
+    static let boxedIcons = "sidebarBoxedIcons"
+
+    static var boxesIcons: Bool {
+        UserDefaults.standard.object(forKey: boxedIcons) as? Bool ?? true
+    }
 }
 
 extension EnvironmentValues {
@@ -405,7 +410,7 @@ private struct SidebarFlightFace: View {
             if appearance.settled {
                 SettledCheckGlyph()
             } else {
-                SidebarTile(symbol: appearance.symbol)
+                SidebarTile(symbol: appearance.symbol, boxable: true)
             }
             Text(appearance.title)
                 .font(.system(size: appearance.settled ? 12 : 13, weight: !appearance.settled && appearance.selected ? .medium : .regular))

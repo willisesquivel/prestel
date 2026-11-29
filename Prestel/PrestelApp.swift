@@ -247,6 +247,7 @@ struct PrestelSettingsView: View {
     @AppStorage("openSidebarInNewWindows") private var openSidebarInNewWindows = true
     @AppStorage("reviewExpandFilesByDefault") private var expandReviewFiles = false
     @AppStorage(CommandNotifier.defaultsKey) private var notifyLongCommands = true
+    @AppStorage(SidebarDefaults.boxedIcons) private var boxedIcons = true
 
     var body: some View {
         GeometryReader { proxy in
@@ -280,6 +281,13 @@ struct PrestelSettingsView: View {
                                 }
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 12)
+                            }
+                            SettingsContentDivider()
+                            SettingsContentRow(title: "Boxed tab icons", detail: "Show each tab’s icon on a gray tile.", stacksControl: stacksControls) {
+                                Toggle("Boxed tab icons", isOn: $boxedIcons)
+                                    .labelsHidden()
+                                    .toggleStyle(.switch)
+                                    .controlSize(.small)
                             }
                         }
                     }
