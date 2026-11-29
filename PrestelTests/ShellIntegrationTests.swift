@@ -14,7 +14,11 @@ struct ShellIntegrationTests {
         #expect(ShellMark(payload: Array("A;k=s".utf8)) == .promptStart)
         #expect(ShellMark(payload: Array("A;cl=m".utf8)) == .promptStart)
         #expect(ShellMark(payload: Array("B".utf8)) == .promptEnd)
-        #expect(ShellMark(payload: Array("C".utf8)) == .commandStart)
+        #expect(ShellMark(payload: Array("C".utf8)) == .commandStart(commandLine: nil))
+        let claude = Data("claude".utf8).base64EncodedString()
+        #expect(ShellMark(payload: Array("C;cmd=\(claude)".utf8)) == .commandStart(commandLine: "claude"))
+        #expect(ShellMark(payload: Array("C;cmd=not valid base64".utf8)) == .commandStart(commandLine: nil))
+        #expect(ShellMark(payload: Array("C;cmdline_url=cd%20%2Ftmp%20%26%26%20claude".utf8)) == .commandStart(commandLine: "cd /tmp && claude"))
         #expect(ShellMark(payload: Array("D;0".utf8)) == .commandEnd(exitCode: 0))
         #expect(ShellMark(payload: Array("D;130;aid=1".utf8)) == .commandEnd(exitCode: 130))
         #expect(ShellMark(payload: Array("D".utf8)) == .commandEnd(exitCode: nil))
@@ -28,13 +32,13 @@ struct ShellIntegrationTests {
         let t0 = Date(timeIntervalSince1970: 1000)
         #expect(tracker.handle(.promptStart, at: t0) == nil)
         #expect(tracker.handle(.commandEnd(exitCode: 0), at: t0) == nil)
-        #expect(tracker.handle(.commandStart, at: t0) == nil)
+        #expect(tracker.handle(.commandStart(commandLine: nil), at: t0) == nil)
         #expect(tracker.isRunning)
         let finished = tracker.handle(.commandEnd(exitCode: 2), at: t0.addingTimeInterval(42))
         #expect(finished == FinishedCommand(duration: 42, exitCode: 2))
         #expect(!tracker.isRunning)
         // A prompt while a command is open drops it instead of inventing an end.
-        _ = tracker.handle(.commandStart, at: t0)
+        _ = tracker.handle(.commandStart(commandLine: nil), at: t0)
         _ = tracker.handle(.promptStart, at: t0.addingTimeInterval(1))
         #expect(tracker.handle(.commandEnd(exitCode: 0), at: t0.addingTimeInterval(60)) == nil)
     }
@@ -95,14 +99,23 @@ struct ShellIntegrationTests {
             #expect(FileManager.default.fileExists(atPath: dir.appendingPathComponent(path).path))
         }
         let zsh = try String(contentsOf: dir.appendingPathComponent("zsh/prestel-integration.zsh"), encoding: .utf8)
-        #expect(zsh.contains("133;A;cl=m") && zsh.contains("133;C") && zsh.contains("133;D") && zsh.contains("]7;file://"))
+        #expect(zsh.contains("133;A;cl=m") && zsh.contains("133;C;cmd=%s") && zsh.contains("133;D") && zsh.contains("]7;file://"))
         let bash = try String(contentsOf: dir.appendingPathComponent("bash/prestel.bash"), encoding: .utf8)
         #expect(bash.contains("133;A;cl=m"))
         let fish = try String(contentsOf: dir.appendingPathComponent("fish-data/fish/vendor_conf.d/prestel.fish"), encoding: .utf8)
-        #expect(fish.contains("133;A;cl=m"))
+        #expect(fish.contains("133;A;cl=m") && fish.contains("cmdline_url"))
     }
 
     // MARK: Live PTY
+
+    private func decodedCommandLines(in output: String) -> [String] {
+        output.components(separatedBy: "\u{1b}]133;C;cmd=").dropFirst().compactMap { rest in
+            guard let end = rest.firstIndex(of: "\u{7}") else { return nil }
+            let payload = String(rest[..<end])
+            guard let data = Data(base64Encoded: payload) else { return nil }
+            return String(decoding: data, as: UTF8.self)
+        }
+    }
 
     /// Runs `commands` in an interactive shell under a scratch HOME and
     /// returns the raw bytes the terminal would receive.
@@ -153,11 +166,14 @@ struct ShellIntegrationTests {
             workingDirectory: "/private/tmp")
         #expect(output.contains("\u{1b}]133;A;cl=m\u{7}"))
         #expect(output.contains("\u{1b}]133;B\u{7}"))
-        #expect(output.contains("\u{1b}]133;C\u{7}"))
+        #expect(output.contains("\u{1b}]133;C;cmd="))
+        let decoded = decodedCommandLines(in: output)
+        #expect(decoded.contains { $0.contains(dir.path) })
+        #expect(decoded.contains { $0.hasPrefix("false") })
         #expect(output.contains("\u{1b}]133;D;0\u{7}"))
         #expect(output.contains("\u{1b}]133;D;1\u{7}"))
         // The user's own .zshenv still ran through the wrapper.
-        #expect(output.contains("\u{1b}]133;C\u{7}ran\r\n"))
+        #expect(output.contains("ran\r\n"))
         // OSC 7 round-trips through the same parser the session uses, spaces and non-ASCII included.
         let osc7 = output.components(separatedBy: "\u{1b}]7;").dropFirst().compactMap { $0.components(separatedBy: "\u{7}").first }
         #expect(osc7.compactMap(ShellConfiguration.localDirectory(fromOSC:)).contains(where: {
@@ -166,15 +182,24 @@ struct ShellIntegrationTests {
         #expect(osc7.first.flatMap(ShellConfiguration.localDirectory(fromOSC:)) == "/private/tmp")
     }
 
+    @Test func zshPrefersExpandedCommandIdentity() async throws {
+        let output = try await captureZsh(
+            userZshrc: "PS1='%# '\nalias cld='echo expanded'\n",
+            commands: ["cld hi"],
+            workingDirectory: "/private/tmp")
+        #expect(decodedCommandLines(in: output).contains { $0 == "echo expanded hi" })
+    }
+
     @Test func bashEmitsCwdAndPromptMarks() async throws {
         let output = try await capture(shell: "/bin/bash", userRC: "PS1='b$ '\n",
-                                       commands: ["cd /private/var", "false", "echo $PRESTEL_TEST_ZSHENV"],
+                                       commands: ["cd /private/var && echo compound", "false", "echo $PRESTEL_TEST_ZSHENV"],
                                        workingDirectory: "/private/tmp")
         #expect(output.contains("\u{1b}]133;A;cl=m\u{7}b$ \u{1b}]133;B\u{7}"))
-        #expect(output.contains("\u{1b}]133;C\u{7}"))
+        #expect(output.contains("\u{1b}]133;C;cmd="))
+        #expect(decodedCommandLines(in: output).contains { $0 == "cd /private/var && echo compound" })
         #expect(output.contains("\u{1b}]133;D;0\u{7}"))
         #expect(output.contains("\u{1b}]133;D;1\u{7}"))
-        #expect(output.contains("\u{1b}]133;C\u{7}ran\r\n"))
+        #expect(output.contains("ran\r\n"))
         #expect(output.contains("\u{1b}]7;file://localhost/private/var\u{7}"))
     }
 

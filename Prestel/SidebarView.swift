@@ -391,7 +391,7 @@ private struct SidebarItemRow: View {
                 windowID: model.id,
                 tabID: session.id,
                 title: session.displayTitle,
-                symbol: session.kind == .settings ? "gearshape.fill" : "terminal",
+                symbol: session.sidebarIcon,
                 isSelected: model.selectedTabIDs.contains(session.id),
                 width: width,
                 acceptsPointer: acceptsPointer,
@@ -426,7 +426,7 @@ private struct SidebarItemRow: View {
         let session = model.tab(id: id)
         return SidebarFlightAppearance(
             title: session?.displayTitle ?? "",
-            symbol: session?.kind == .settings ? "gearshape.fill" : "terminal",
+            symbol: session?.sidebarIcon ?? .terminal,
             selected: model.selectedTabIDs.contains(id),
             fill: model.selectedTabIDs.contains(id) ? 0.16 : 0
         )
@@ -548,7 +548,7 @@ private struct SidebarRow: View {
     let windowID: UUID
     let tabID: UUID
     let title: String
-    let symbol: String
+    let symbol: TerminalProgramIcon
     let isSelected: Bool
     let width: CGFloat
     var acceptsPointer = true
@@ -637,6 +637,8 @@ private struct SidebarRow: View {
                 onCancel: onCancelRename
             )
             .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.trailing, isHovered && !isRenaming ? TabCloseMetrics.side + TabCloseMetrics.trailingInset : 0)
+            .animation(.easeInOut(duration: TabCloseMetrics.fadeDuration), value: isHovered)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 8)
@@ -745,7 +747,7 @@ private struct CombinedSidebarRow: View {
                     tabID: session.id,
                     listRowID: listRowID,
                     title: session.displayTitle,
-                    symbol: session.kind == .settings ? "gearshape.fill" : "terminal",
+                    symbol: session.sidebarIcon,
                     onSelect: { onSelect(session.id) },
                     onModifiedSelect: { shift, command in
                         onModifiedSelect(session.id, shift, command)
@@ -774,7 +776,7 @@ private struct CombinedSidebarRow: View {
             form: .compactOpen,
             appearance: SidebarFlightAppearance(
                 title: session.displayTitle,
-                symbol: session.kind == .settings ? "gearshape.fill" : "terminal",
+                symbol: session.sidebarIcon,
                 selected: isSelected,
                 fill: isSelected ? 0.16 : 0
             ),
@@ -790,7 +792,7 @@ private struct CombinedSidebarRow: View {
         isHovered: Bool
     ) -> some View {
         HStack(spacing: 8) {
-            SidebarTile(symbol: session.kind == .settings ? "gearshape.fill" : "terminal")
+            SidebarTile(symbol: session.sidebarIcon)
             SidebarTitleLabel(
                 title: session.displayTitle,
                 isSelected: isSelected,
@@ -799,6 +801,8 @@ private struct CombinedSidebarRow: View {
                 onCancel: onCancelRename
             )
             .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.trailing, isHovered && renaming != .tab(session.id) ? TabCloseMetrics.side + TabCloseMetrics.trailingInset : 0)
+            .animation(.easeInOut(duration: TabCloseMetrics.fadeDuration), value: isHovered)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 8)
@@ -845,7 +849,7 @@ private struct FolderSidebarRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            SidebarTile(symbol: "folder")
+            SidebarTile(symbol: "folder.fill")
 
             SidebarTitleLabel(
                 title: folder.name,
@@ -855,6 +859,8 @@ private struct FolderSidebarRow: View {
                 onCancel: onCancelRename
             )
             .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.trailing, isHovered && !isRenaming ? TabCloseMetrics.side + TabCloseMetrics.trailingInset : 0)
+            .animation(.easeInOut(duration: TabCloseMetrics.fadeDuration), value: isHovered)
 
             Spacer(minLength: 0)
         }
@@ -872,7 +878,7 @@ private struct FolderSidebarRow: View {
                     tabID: nil,
                     listRowID: folder.id,
                     title: folder.name,
-                    symbol: "folder",
+                    symbol: "folder.fill",
                     onSelect: onToggle,
                     onClose: onClose,
                     onHover: { _ in },
@@ -1257,22 +1263,17 @@ final class SidebarInlineNameView: NSTextView {
     }
 }
 
-// MARK: - Uniform placeholder tile (rounded square)
+// MARK: - Tab icons
 
-/// Single generic tile shared by every tab — no per-TUI artwork.
 struct SidebarTile: View {
-    let symbol: String
+    let symbol: TerminalProgramIcon
     var size: CGFloat = 20
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 6 * (size / 20), style: .continuous)
-            .fill(Color(white: 0.55).gradient)
-            .overlay {
-                Image(systemName: symbol)
-                    .font(.system(size: size * 0.5, weight: .bold))
-                    .foregroundStyle(.white)
-                    .symbolRenderingMode(.monochrome)
-            }
+        TerminalProgramIconView(icon: symbol, size: size * 0.76, tint: .primary.opacity(0.78))
+            .id(symbol)
+            .transition(.opacity)
+            .animation(.easeOut(duration: 0.12), value: symbol)
             .frame(width: size, height: size)
     }
 }

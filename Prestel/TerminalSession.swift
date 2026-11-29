@@ -145,6 +145,7 @@ final class TerminalSession: NSObject, ObservableObject, Identifiable, TerminalV
     @Published private(set) var directory: String
     @Published private(set) var state: State = .ready
     @Published private(set) var attention: SessionAttention?
+    @Published private(set) var activeProgram: TerminalProgram?
     private(set) var surface: PrestelView?
     private(set) var process: LocalProcess?
     private var adapter: ProcessAdapter?
@@ -152,6 +153,15 @@ final class TerminalSession: NSObject, ObservableObject, Identifiable, TerminalV
     private var cwdDebounceTask: Task<Void, Never>?
     private var oscObservation: TerminalOscObservation?
     private var commandTracker = CommandTracker()
+    private var activeProgramRevealTask: Task<Void, Never>?
+    private var activeProgramInspectionTask: Task<Void, Never>?
+    private var activeProgramGeneration = 0
+    private var pendingActiveProgram: TerminalProgram?
+    private var pendingActiveProgramIsProcessFallback = false
+    private var activeProgramIsProcessFallback = false
+    private var typedCommandIsCompound = false
+    private var typedProgramForCommand: TerminalProgramResolution?
+    private var shellCommandMetadataSeen = false
     /// Typed into the shell right after it starts (scripts opened from Finder).
     private var pendingInput: String?
 
@@ -163,6 +173,11 @@ final class TerminalSession: NSObject, ObservableObject, Identifiable, TerminalV
         customTitle = trimmedCustom.isEmpty ? nil : String(trimmedCustom.prefix(256))
         directory = ShellConfiguration.validDirectory(descriptor.directory)
         super.init()
+    }
+
+    convenience init(descriptor: TabDescriptor, initialState: State) {
+        self.init(descriptor: descriptor)
+        state = initialState
     }
     /// Name shown in the sidebar. Empty input clears the override and restores `title`.
     var displayTitle: String {
@@ -207,7 +222,10 @@ final class TerminalSession: NSObject, ObservableObject, Identifiable, TerminalV
             self.state = .failed(message)
             self.surface?.feed(text: "\r\nUnable to start shell: \(message)\r\n")
         }
-        adapter.onActivity = { [weak self] in self?.scheduleCwdRefresh() }
+        adapter.onActivity = { [weak self] in
+            self?.scheduleCwdRefresh()
+            self?.scheduleActiveProgramInspection()
+        }
         _ = adapter.updateSize(columns: surface.terminalDimensions.cols, rows: surface.terminalDimensions.rows)
         let process = LocalProcess(delegate: adapter, directDelivery: true)
         process.killEscalationDelay = 0.7
@@ -245,7 +263,16 @@ final class TerminalSession: NSObject, ObservableObject, Identifiable, TerminalV
         }
     }
     func handle(_ mark: ShellMark, at date: Date) {
-        guard state == .running, let finished = commandTracker.handle(mark, at: date) else { return }
+        guard state == .running else { return }
+        switch mark {
+        case .commandStart(let commandLine):
+            beginActiveCommand(commandLine: commandLine)
+        case .commandEnd, .promptStart:
+            endActiveCommand()
+        case .promptEnd:
+            break
+        }
+        guard let finished = commandTracker.handle(mark, at: date) else { return }
         let visible = isOnScreen
         if !visible, finished.duration >= CommandNotifier.minimumDuration {
             attention = SessionAttention(reason: .commandFinished(finished), date: date)
@@ -253,6 +280,107 @@ final class TerminalSession: NSObject, ObservableObject, Identifiable, TerminalV
         if CommandNotifier.shouldNotify(finished, enabled: CommandNotifier.isEnabled, isVisible: visible) {
             CommandNotifier.post(finished, session: self)
         }
+    }
+
+    private func beginActiveCommand(commandLine: String?) {
+        activeProgramRevealTask?.cancel()
+        activeProgramRevealTask = nil
+        activeProgramGeneration += 1
+        activeProgram = nil
+        pendingActiveProgram = nil
+        pendingActiveProgramIsProcessFallback = false
+        activeProgramIsProcessFallback = false
+        typedCommandIsCompound = commandLine.map(TerminalProgramRegistry.isCompound) ?? false
+        let resolution = commandLine.flatMap { TerminalProgramRegistry.resolve(commandLine: $0) }
+        typedProgramForCommand = resolution
+        if commandLine != nil { shellCommandMetadataSeen = true }
+        if let resolution { showActiveProgram(resolution.program) }
+        else { scheduleActiveProgramInspection() }
+    }
+
+    private func endActiveCommand() {
+        activeProgramRevealTask?.cancel()
+        activeProgramRevealTask = nil
+        activeProgramInspectionTask?.cancel()
+        activeProgramInspectionTask = nil
+        activeProgramGeneration += 1
+        typedProgramForCommand = nil
+        typedCommandIsCompound = false
+        clearActiveProgramDisplay()
+    }
+
+    private func clearActiveProgramDisplay() {
+        activeProgramRevealTask?.cancel()
+        activeProgramRevealTask = nil
+        activeProgram = nil
+        pendingActiveProgram = nil
+        pendingActiveProgramIsProcessFallback = false
+        activeProgramIsProcessFallback = false
+    }
+
+    private func showActiveProgram(_ program: TerminalProgram, processFallback: Bool = false) {
+        if activeProgram == program {
+            if processFallback { activeProgramIsProcessFallback = true }
+            return
+        }
+        if pendingActiveProgram == program {
+            if processFallback { pendingActiveProgramIsProcessFallback = true }
+            return
+        }
+        activeProgramGeneration += 1
+        let generation = activeProgramGeneration
+        switch program.interaction {
+        case .session:
+            pendingActiveProgram = nil
+            pendingActiveProgramIsProcessFallback = false
+            activeProgram = program
+            activeProgramIsProcessFallback = processFallback
+        case .transient:
+            activeProgram = nil
+            activeProgramIsProcessFallback = false
+            pendingActiveProgram = program
+            pendingActiveProgramIsProcessFallback = processFallback
+            activeProgramRevealTask?.cancel()
+            activeProgramRevealTask = Task { [weak self] in
+                do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
+                await MainActor.run {
+                    guard let self, self.activeProgramGeneration == generation, self.pendingActiveProgram == program else { return }
+                    self.pendingActiveProgram = nil
+                    self.activeProgram = program
+                    self.activeProgramIsProcessFallback = self.pendingActiveProgramIsProcessFallback
+                    self.pendingActiveProgramIsProcessFallback = false
+                }
+            }
+        }
+    }
+
+    private func scheduleActiveProgramInspection() {
+        guard typedProgramForCommand == nil || typedCommandIsCompound else { return }
+        guard !shellCommandMetadataSeen || activeProgram == nil || activeProgramIsProcessFallback || typedCommandIsCompound else { return }
+        guard activeProgramInspectionTask == nil else { return }
+        activeProgramInspectionTask = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
+            await MainActor.run {
+                guard let self else { return }
+                self.activeProgramInspectionTask = nil
+                self.refreshActiveProgramFromProcess()
+            }
+        }
+    }
+
+    func refreshActiveProgramFromProcess() {
+        guard state == .running, let process, process.running else { return }
+        guard typedProgramForCommand == nil || typedCommandIsCompound else { return }
+        guard !shellCommandMetadataSeen || activeProgram == nil || activeProgramIsProcessFallback || typedCommandIsCompound else { return }
+        guard let invocation = ProcessInspection.foregroundInvocation(childfd: process.childfd, shell: process.shellPid) else {
+            if activeProgramIsProcessFallback { clearActiveProgramDisplay() }
+            return
+        }
+        guard let resolution = TerminalProgramRegistry.resolve(invocation: invocation) else {
+            if activeProgramIsProcessFallback || typedCommandIsCompound { clearActiveProgramDisplay() }
+            return
+        }
+        showActiveProgram(resolution.program, processFallback: true)
     }
     private var isOnScreen: Bool {
         NSApp.isActive && surface?.window?.occlusionState.contains(.visible) == true
@@ -280,6 +408,10 @@ final class TerminalSession: NSObject, ObservableObject, Identifiable, TerminalV
         cwdPollTimer = nil
         cwdDebounceTask?.cancel()
         cwdDebounceTask = nil
+        activeProgramRevealTask?.cancel()
+        activeProgramRevealTask = nil
+        activeProgramInspectionTask?.cancel()
+        activeProgramInspectionTask = nil
         oscObservation = nil
         directory = currentDirectory
         state = .closed
@@ -332,7 +464,10 @@ final class TerminalSession: NSObject, ObservableObject, Identifiable, TerminalV
         // path is activity-driven (see onActivity/scheduleCwdRefresh), so this
         // only matters for cwd changes with zero pty output.
         cwdPollTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.refreshDirectoryFromProcess() }
+            Task { @MainActor in
+                self?.refreshDirectoryFromProcess()
+                self?.refreshActiveProgramFromProcess()
+            }
         }
     }
     /// Coalesced trailing refresh after pty output. `cd` changes the cwd
@@ -383,6 +518,49 @@ final class TerminalSession: NSObject, ObservableObject, Identifiable, TerminalV
 }
 
 enum ProcessInspection {
+    static func arguments(pid: pid_t) -> [String]? {
+        guard pid > 0 else { return nil }
+        var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
+        var size = 0
+        guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > MemoryLayout<Int32>.size else { return nil }
+        var buffer = [UInt8](repeating: 0, count: size)
+        guard sysctl(&mib, 3, &buffer, &size, nil, 0) == 0 else { return nil }
+        let argc = buffer.withUnsafeBytes { $0.load(as: Int32.self) }
+        guard argc > 0 else { return nil }
+        func endOfString(from start: Int) -> Int? {
+            guard start < buffer.count, let end = buffer[start...].firstIndex(of: 0) else { return nil }
+            return end
+        }
+        guard let executableEnd = endOfString(from: MemoryLayout<Int32>.size) else { return nil }
+        var index = executableEnd + 1
+        while index < buffer.count, buffer[index] == 0 { index += 1 }
+        var arguments: [String] = []
+        while arguments.count < Int(argc), index < buffer.count {
+            guard let end = endOfString(from: index) else { break }
+            if end > index { arguments.append(String(decoding: buffer[index..<end], as: UTF8.self)) }
+            index = end + 1
+        }
+        return arguments.isEmpty ? nil : arguments
+    }
+
+    static func foregroundInvocation(childfd: Int32, shell: pid_t) -> [String]? {
+        guard childfd >= 0 else { return nil }
+        let foreground = tcgetpgrp(childfd)
+        guard foreground > 0, foreground != shell else { return nil }
+        if let direct = arguments(pid: foreground), !direct.isEmpty,
+           TerminalProgramRegistry.resolve(invocation: direct) != nil {
+            return direct
+        }
+        var pending = children(of: foreground)
+        var visited = Set<pid_t>()
+        while let pid = pending.popLast(), visited.count < 32 {
+            guard visited.insert(pid).inserted else { continue }
+            pending.append(contentsOf: children(of: pid))
+            guard getsid(pid) == shell, let args = arguments(pid: pid), !args.isEmpty else { continue }
+            if TerminalProgramRegistry.resolve(invocation: args) != nil { return args }
+        }
+        return arguments(pid: foreground)
+    }
     static func directory(pid: pid_t) -> String? {
         guard pid > 0 else { return nil }
         var info = proc_vnodepathinfo()

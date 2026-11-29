@@ -7,7 +7,7 @@ import UserNotifications
 enum ShellMark: Equatable {
     case promptStart
     case promptEnd
-    case commandStart
+    case commandStart(commandLine: String?)
     case commandEnd(exitCode: Int?)
 
     /// `payload` is the OSC body after `133;`, e.g. `A`, `B`, `C`, `D;0`.
@@ -17,7 +17,16 @@ enum ShellMark: Equatable {
         switch first {
         case UInt8(ascii: "A"), UInt8(ascii: "N"): self = .promptStart
         case UInt8(ascii: "B"): self = .promptEnd
-        case UInt8(ascii: "C"): self = .commandStart
+        case UInt8(ascii: "C"):
+            var commandLine: String?
+            if let encoded = fields.dropFirst().first(where: { $0.hasPrefix("cmdline_url=") })?.dropFirst(12),
+               let decoded = String(encoded).removingPercentEncoding, !decoded.isEmpty, decoded.utf8.count <= 1024 {
+                commandLine = decoded
+            } else if let encoded = fields.dropFirst().first(where: { $0.hasPrefix("cmd=") })?.dropFirst(4),
+               let data = Data(base64Encoded: String(encoded)), !data.isEmpty, data.count <= 1024 {
+                commandLine = String(decoding: data, as: UTF8.self)
+            }
+            self = .commandStart(commandLine: commandLine)
         case UInt8(ascii: "D"):
             // Options such as `aid=1` may follow; the exit code is the first bare integer.
             let code = fields.dropFirst().first.flatMap { Int($0) }

@@ -2919,6 +2919,8 @@ struct PrestelTests {
         while !predicate(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(40)) }
         #expect(predicate(), sourceLocation: sourceLocation)
     }
+
+
 }
 
 struct SafeFileOpenerTests {
@@ -2964,4 +2966,7 @@ struct SafeFileOpenerTests {
 
 private final class StubDragFormation: TabDragFormationCarrying {
     var draggingFormation = NSDraggingFormation.default
+
+
+
 }

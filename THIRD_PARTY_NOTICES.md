@@ -276,3 +276,13 @@ Permission is hereby granted, free of charge, to any person obtaining a copy of 
 The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+## Terminal program icons
+
+The bundled brand vector catalog uses Simple Icons, available under CC0 1.0 Universal:
+https://github.com/simple-icons/simple-icons
+
+AI product and provider marks also use Lobe Icons (`@lobehub/icons-static-svg`), available under the MIT Licence:
+https://github.com/lobehub/lobe-icons
+
+Additional product vector assets are referenced from their respective official project or brand resources, including Command Code, Kilo Code, Aider, lazygit, OpenAI Codex, Devin, and Google Antigravity. Trademarks remain the property of their respective owners.

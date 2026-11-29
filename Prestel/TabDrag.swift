@@ -884,7 +884,7 @@ private struct WeakRow {
 enum TabDragPreview {
     struct Item {
         let title: String
-        let symbol: String
+        let symbol: TerminalProgramIcon
     }
 
     static let iconSide: CGFloat = 20
@@ -907,7 +907,7 @@ enum TabDragPreview {
         return min(max(ceil(width), 12), maxTitleWidth)
     }
 
-    static func image(title: String, symbol: String, appearance: NSAppearance) -> NSImage {
+    static func image(title: String, symbol: TerminalProgramIcon, appearance: NSAppearance) -> NSImage {
         image(items: [Item(title: title, symbol: symbol)], totalCount: 1, appearance: appearance)
     }
 
@@ -976,7 +976,7 @@ enum TabDragPreview {
         )
     }
 
-    private static func draw(title: String, symbol: String, in rect: CGRect) {
+    private static func draw(title: String, symbol: TerminalProgramIcon, in rect: CGRect) {
         let iconRect = CGRect(x: 0, y: (rect.height - iconSide) / 2, width: iconSide, height: iconSide)
         let nameX = iconSide + iconGap
         let nameWidth = titleWidth(for: title)
@@ -990,26 +990,7 @@ enum TabDragPreview {
         NSColor.controlAccentColor.setFill()
         NSBezierPath(roundedRect: plate, xRadius: plateCornerRadius, yRadius: plateCornerRadius).fill()
 
-        let tile = NSBezierPath(roundedRect: iconRect, xRadius: 6, yRadius: 6)
-        NSGradient(colors: [NSColor(white: 0.62, alpha: 1), NSColor(white: 0.48, alpha: 1)])?
-            .draw(in: tile, angle: 270)
-
-        let configuration = NSImage.SymbolConfiguration(pointSize: 10, weight: .bold)
-            .applying(.init(paletteColors: [.white]))
-        if let symbolImage = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
-            .withSymbolConfiguration(configuration) {
-            let symbolSize = symbolImage.size
-            let symbolRect = CGRect(
-                x: iconRect.midX - symbolSize.width / 2,
-                y: iconRect.midY - symbolSize.height / 2,
-                width: symbolSize.width,
-                height: symbolSize.height
-            )
-            NSGraphicsContext.current?.saveGraphicsState()
-            tile.addClip()
-            symbolImage.draw(in: symbolRect, from: .zero, operation: .sourceOver, fraction: 1)
-            NSGraphicsContext.current?.restoreGraphicsState()
-        }
+        TerminalProgramIconArt.draw(symbol, in: iconRect.insetBy(dx: 3, dy: 3), color: .labelColor)
 
         let font = NSFont.systemFont(ofSize: 13, weight: .medium)
         let paragraph = NSMutableParagraphStyle()
@@ -1177,7 +1158,7 @@ struct TabRowHitRepresentable: NSViewRepresentable {
     let tabID: UUID?
     var listRowID: UUID?
     let title: String
-    let symbol: String
+    let symbol: TerminalProgramIcon
     let onSelect: () -> Void
     var onModifiedSelect: ((Bool, Bool) -> Void)?
     var onPrepareDrag: (() -> Void)?
@@ -1254,7 +1235,7 @@ final class TabRowHitNSView: NSView, NSDraggingSource {
     var tabID: UUID?
     var listRowID: UUID?
     var titleText = ""
-    var symbol = "terminal"
+    var symbol: TerminalProgramIcon = .terminal
     var onSelect: (() -> Void)?
     var onModifiedSelect: ((Bool, Bool) -> Void)?
     var onPrepareDrag: (() -> Void)?
@@ -1656,7 +1637,7 @@ final class TabRowHitNSView: NSView, NSDraggingSource {
 
     private func dragPreviewItems(for payload: TabDragPayload) -> [TabDragPreview.Item] {
         if payload.folderID != nil {
-            return [.init(title: titleText, symbol: "folder")]
+            return [.init(title: titleText, symbol: "folder.fill")]
         }
         guard let model = AppDelegate.current?.controllers[windowID]?.model else {
             return [.init(title: titleText, symbol: symbol)]
@@ -1666,7 +1647,7 @@ final class TabRowHitNSView: NSView, NSDraggingSource {
             guard let tab = model.allSessions.first(where: { $0.id == id }) else { return nil }
             return TabDragPreview.Item(
                 title: tab.displayTitle,
-                symbol: tab.kind == .settings ? "gearshape.fill" : "terminal"
+                symbol: tab.sidebarIcon
             )
         }
     }

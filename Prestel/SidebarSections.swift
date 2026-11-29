@@ -162,9 +162,9 @@ enum SidebarRowForm: Hashable {
 
 struct SidebarFlightAppearance: Equatable {
     var title = ""
-    var symbol = "terminal"
+    var symbol: TerminalProgramIcon = .terminal
     var detail: String?
-    var detailSymbol = "folder"
+    var detailSymbol = "folder.fill"
     var additions: Int?
     var deletions: Int?
     var activity = false
@@ -401,18 +401,21 @@ private struct SidebarFlightFace: View {
     }
 
     private var compactFace: some View {
-        HStack(spacing: appearance.settled ? 7 : 8) {
-            if !appearance.settled {
+        HStack(spacing: appearance.settled ? 4 : 8) {
+            if appearance.settled {
+                SettledCheckGlyph()
+            } else {
                 SidebarTile(symbol: appearance.symbol)
             }
             Text(appearance.title)
                 .font(.system(size: appearance.settled ? 12 : 13, weight: !appearance.settled && appearance.selected ? .medium : .regular))
-                .foregroundStyle(appearance.settled ? .secondary : .primary)
+                .foregroundStyle(appearance.settled ? Color.primary.opacity(appearance.selected ? 0.75 : 0.55) : .primary)
                 .lineLimit(1)
                 .padding(.leading, appearance.settled ? 0 : 2)
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 8)
+        .padding(.leading, appearance.settled ? 6 : 8)
+        .padding(.trailing, 8)
         .frame(width: size.width, height: size.height, alignment: .leading)
     }
 
@@ -661,15 +664,17 @@ private struct SettledRow: View {
 
     var body: some View {
         Button(action: open) {
-            HStack(spacing: 7) {
+            HStack(spacing: 4) {
+                Color.clear
+                    .frame(width: 20, height: 20)
                 Text(session.displayTitle)
                     .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.primary.opacity(isSelected ? 0.75 : 0.55))
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }
-            .padding(.leading, 8)
-            .padding(.trailing, isHovered ? 8 + TabCloseMetrics.side * 2 + 8 : 8)
+            .padding(.leading, 6)
+            .padding(.trailing, isHovered ? TabCloseMetrics.trailingInset + TabCloseMetrics.side + 4 : 8)
             .animation(.easeInOut(duration: TabCloseMetrics.fadeDuration), value: isHovered)
             .frame(width: width, height: ShellMetrics.sidebarRowHeight)
             .background {
@@ -688,7 +693,7 @@ private struct SettledRow: View {
                 windowID: windowID,
                 tabID: session.id,
                 title: session.displayTitle,
-                symbol: session.kind == .settings ? "gearshape.fill" : "terminal",
+                symbol: session.sidebarIcon,
                 onSelect: open,
                 onClose: close,
                 onHover: { _ in },
@@ -700,19 +705,11 @@ private struct SettledRow: View {
                 )
             }
         }
-        .overlay(alignment: .trailing) {
-            ActivityRowActionButton(
-                symbol: "checkmark",
-                color: .primary,
-                help: "Reopen Tab",
-                accessibilityLabel: "Reopen \(session.displayTitle)",
-                action: performReopen
-            )
-            .padding(.trailing, TabCloseMetrics.trailingInset + TabCloseMetrics.side + 4)
-            .opacity(isHovered ? 1 : 0)
-            .animation(.easeInOut(duration: TabCloseMetrics.fadeDuration), value: isHovered)
-            .allowsHitTesting(isHovered)
-            .accessibilityHidden(!isHovered)
+        .overlay(alignment: .leading) {
+            SettledCheckGlyph(action: performReopen)
+                .padding(.leading, 6)
+                .help("Reopen Tab")
+                .accessibilityLabel("Reopen \(session.displayTitle)")
         }
         .focusable(false)
         .contextMenu {
@@ -730,7 +727,7 @@ private struct SettledRow: View {
             form: .compactSettled,
             appearance: SidebarFlightAppearance(
                 title: session.displayTitle,
-                symbol: session.kind == .settings ? "gearshape.fill" : "terminal",
+                symbol: session.sidebarIcon,
                 settled: true,
                 selected: isSelected,
                 fill: isSelected ? 0.16 : 0
@@ -1225,7 +1222,7 @@ private struct ActivityTabRow: View {
                 form: isSettled ? .activitySettled : .activityOpen,
                 appearance: SidebarFlightAppearance(
                     title: session.displayTitle,
-                    symbol: session.kind == .settings ? "gearshape.fill" : "terminal",
+                    symbol: session.sidebarIcon,
                     detail: detailText,
                     detailSymbol: detailSymbol,
                     additions: lineStats?.additions,
@@ -1268,7 +1265,7 @@ private struct ActivityTabRow: View {
             tabID: session.id,
             listRowID: nil,
             title: session.displayTitle,
-            symbol: session.kind == .settings ? "gearshape.fill" : "terminal",
+            symbol: session.sidebarIcon,
             onSelect: action,
             onModifiedSelect: nil,
             onPrepareDrag: { model.prepareSelectionForDrag(session.id) },
@@ -1303,7 +1300,7 @@ private struct ActivityTabRow: View {
         guard detail == nil else {
             return session.attention.map { AttentionText.symbol(for: $0.reason) } ?? "bell"
         }
-        return "folder"
+        return "folder.fill"
     }
 
     private var detailText: String {
@@ -1342,6 +1339,32 @@ private struct ActivityTabRow: View {
 
     private static func folderName(_ path: String) -> String {
         sidebarFlightFolderName(path)
+    }
+}
+
+private struct SettledCheckGlyph: View {
+    var action: (() -> Void)?
+    @State private var isHovering = false
+
+    var body: some View {
+        if let action {
+            Button(action: action) { image(hovering: isHovering) }
+                .buttonStyle(.plain)
+                .onHover { hovering in
+                    withAnimation(.easeOut(duration: 0.1)) { isHovering = hovering }
+                }
+        } else {
+            image(hovering: false)
+        }
+    }
+
+    private func image(hovering: Bool) -> some View {
+        Image(systemName: hovering ? "checkmark.circle" : "checkmark.circle.fill")
+            .font(.system(.subheadline, weight: .semibold))
+            .foregroundStyle(Color.green.opacity(hovering ? 1 : 0.8))
+            .contentTransition(.symbolEffect(.replace))
+            .frame(width: 20, height: 20)
+            .contentShape(.rect)
     }
 }
 

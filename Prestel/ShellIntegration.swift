@@ -30,7 +30,7 @@ enum ShellIntegration {
     }
 
     /// Bump when a script changes so stale copies are rewritten.
-    static let version = 2
+    static let version = 3
 
     static var defaultRoot: URL {
         FileManager.default.homeDirectoryForCurrentUser
@@ -168,7 +168,10 @@ enum ShellIntegration {
     _prestel_preexec() {
       [[ -n $_prestel_off ]] && return
       _prestel_ran=1
-      printf '\e]133;C\a'
+      local _prestel_cmd=${2:-$1}
+      _prestel_cmd=${_prestel_cmd[1,512]}
+      local _prestel_cmd64=$(print -rn -- "$_prestel_cmd" | base64 | tr -d '\n')
+      printf '\e]133;C;cmd=%s\a' "$_prestel_cmd64"
     }
 
     precmd_functions=(_prestel_pre $precmd_functions _prestel_post)
@@ -232,7 +235,15 @@ enum ShellIntegration {
         [[ -n $__prestel_busy || -n $__prestel_ran ]] && return
         case $1 in __prestel_pre*) return ;; esac
         __prestel_ran=1
-        printf '\e]133;C\a'
+        local __prestel_cmd=${1:0:512} __prestel_cmd64 __prestel_hist
+        __prestel_hist=$(HISTTIMEFORMAT= builtin history 1 2>/dev/null)
+        if [[ $__prestel_hist =~ ^[[:space:]]*[0-9]+[[:space:]]+(.+)$ ]]; then
+          case ${BASH_REMATCH[1]} in
+            *'&&'*|*'||'*|*\;*|*'|'*) __prestel_cmd=${BASH_REMATCH[1]:0:512} ;;
+          esac
+        fi
+        __prestel_cmd64=$(printf %s "$__prestel_cmd" | command base64 | command tr -d '\n')
+        printf '\e]133;C;cmd=%s\a' "$__prestel_cmd64"
       }
 
       if [[ $PS1 == *']133;'* || ${PROMPT_COMMAND[*]-} == *']133;'* || $PS1 == *'133;A'* ]]; then
@@ -271,7 +282,7 @@ enum ShellIntegration {
             printf '\e]133;A;cl=m\a'
         end
         function __prestel_mark_preexec --on-event fish_preexec
-            printf '\e]133;C\a'
+            printf '\e]133;C;cmdline_url=%s\a' (string escape --style=url -- (string sub -l 512 -- "$argv"))
         end
         function __prestel_mark_postexec --on-event fish_postexec
             printf '\e]133;D;%d\a' $status
