@@ -980,8 +980,7 @@ struct SidebarInlineName: NSViewRepresentable {
         }
         textView.onCommit = onCommit
         textView.onCancel = onCancel
-        let font = Self.labelFont(selected: isSelected)
-        if textView.font != font { textView.font = font }
+        textView.labelFont = Self.labelFont(selected: isSelected)
         textView.textColor = .labelColor
         textView.insertionPointColor = .labelColor
 
@@ -1063,6 +1062,10 @@ final class SidebarInlineNameView: NSTextView {
     private var mouseDownMonitor: Any?
     private var appliedStyle: String?
     var horizontalInset: CGFloat = 2
+    /// Read this, never `font`: `font` returns the first character's face, a regular-weight fallback when a title starts with a symbol like ✳.
+    var labelFont = NSFont.systemFont(ofSize: 13, weight: .regular) {
+        didSet { if labelFont != oldValue { restyle() } }
+    }
 
     var isEditingMode = false {
         didSet {
@@ -1120,7 +1123,7 @@ final class SidebarInlineNameView: NSTextView {
         isAutomaticSpellingCorrectionEnabled = false
         isContinuousSpellCheckingEnabled = false
         isGrammarCheckingEnabled = false
-        font = NSFont.systemFont(ofSize: 13, weight: .regular)
+        font = labelFont
         textColor = .labelColor
         insertionPointColor = .labelColor
     }
@@ -1131,7 +1134,8 @@ final class SidebarInlineNameView: NSTextView {
     }
 
     func restyle() {
-        guard let container = textContainer, let layoutManager, let font else { return }
+        guard let container = textContainer, let layoutManager else { return }
+        let font = labelFont
         let mark = "\(isEditingMode)|\(font.fontName)|\(font.pointSize)|\(string)|\(Int(bounds.width))|\(Int(bounds.height))"
         if mark == appliedStyle { return }
         appliedStyle = mark
