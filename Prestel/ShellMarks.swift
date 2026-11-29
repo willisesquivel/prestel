@@ -165,3 +165,56 @@ enum TerminalNotification {
         return visible.isEmpty ? nil : String(visible.prefix(maximumLength))
     }
 }
+
+/// `OSC 7501` program status or `OSC 9;4` progress from the running program.
+enum ProgramActivity: Equatable, Sendable {
+    case statusQuery
+    case status(id: String?, state: String)
+    case progress(active: Bool)
+
+    static let statusQueryReply = Array("\u{1b}]7501;?\u{1b}\\".utf8)
+
+    init?(code: Int, payload: [UInt8]) {
+        let text = String(decoding: payload, as: UTF8.self)
+        switch code {
+        case 7501:
+            if text.hasPrefix("?") {
+                self = .statusQuery
+                return
+            }
+            var state: String?
+            var id: String?
+            for pair in text.split(separator: ":") {
+                guard let equals = pair.firstIndex(of: "=") else { continue }
+                let value = String(pair[pair.index(after: equals)...])
+                switch pair[..<equals] {
+                case "state": state = value
+                case "id": id = value
+                default: break
+                }
+            }
+            guard let state, !state.isEmpty else { return nil }
+            self = .status(id: id, state: state)
+        case 9:
+            let fields = text.split(separator: ";", omittingEmptySubsequences: false)
+            guard fields.count >= 2, fields[0] == "4", let value = Int(fields[1]) else { return nil }
+            self = .progress(active: value == 1 || value == 3)
+        default:
+            return nil
+        }
+    }
+
+    /// A program's own spinner frame is dropped always, since it stays frozen in
+    /// the title after the program stops; its idle glyph only while the sidebar spinner shows.
+    static func sidebarTitle(_ title: String, isWorking: Bool) -> String {
+        guard let first = title.unicodeScalars.first,
+              isSpinnerFrame(first) || (isWorking && "✳✶✻✽✢".unicodeScalars.contains(first)) else { return title }
+        let rest = title.unicodeScalars.dropFirst().drop { " -–—·".unicodeScalars.contains($0) }
+        let stripped = String(String.UnicodeScalarView(rest))
+        return stripped.isEmpty ? title : stripped
+    }
+
+    private static func isSpinnerFrame(_ scalar: Unicode.Scalar) -> Bool {
+        (0x2801...0x28FF).contains(scalar.value) || "◐◓◑◒".unicodeScalars.contains(scalar)
+    }
+}

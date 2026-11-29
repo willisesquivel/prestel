@@ -562,6 +562,53 @@ struct PrestelTests {
         #expect(parse(9, "   ") == nil)
     }
 
+    @Test func programActivityParsesStatusAndProgress() {
+        func parse(_ code: Int, _ text: String) -> ProgramActivity? {
+            ProgramActivity(code: code, payload: Array(text.utf8))
+        }
+        #expect(parse(7501, "?") == .statusQuery)
+        #expect(parse(7501, "state=working:app=devin:msg=VGhpbmtpbmc=") == .status(id: nil, state: "working"))
+        #expect(parse(7501, "state=working:app=claude-code:id=agent/2:title=SGk=") == .status(id: "agent/2", state: "working"))
+        #expect(parse(7501, "state=clear") == .status(id: nil, state: "clear"))
+        #expect(parse(7501, "app=devin") == nil)
+        #expect(parse(9, "4;3") == .progress(active: true))
+        #expect(parse(9, "4;1;-1") == .progress(active: true))
+        #expect(parse(9, "4;0;0") == .progress(active: false))
+        #expect(parse(9, "Build finished") == nil)
+        #expect(parse(133, "A") == nil)
+    }
+
+    @Test func sidebarTitlesDropTheProgramsOwnStatusGlyph() {
+        #expect(ProgramActivity.sidebarTitle("◐ Claude Code", isWorking: true) == "Claude Code")
+        #expect(ProgramActivity.sidebarTitle("✳ Claude Code", isWorking: true) == "Claude Code")
+        #expect(ProgramActivity.sidebarTitle("✳ Claude Code", isWorking: false) == "✳ Claude Code")
+        #expect(ProgramActivity.sidebarTitle("⠙ - Thinking - grok", isWorking: true) == "Thinking - grok")
+        #expect(ProgramActivity.sidebarTitle("⠙ - Thinking - grok", isWorking: false) == "Thinking - grok")
+        #expect(ProgramActivity.sidebarTitle("◑ Poem writing", isWorking: false) == "Poem writing")
+        #expect(ProgramActivity.sidebarTitle("devin: say hi", isWorking: true) == "devin: say hi")
+        #expect(ProgramActivity.sidebarTitle("◐", isWorking: true) == "◐")
+    }
+
+    @MainActor @Test func programStatusTracksWorkUntilTheProgramStops() {
+        let session = TerminalSession(descriptor: TabDescriptor(), initialState: .running)
+        session.handle(.status(id: nil, state: "working"))
+        #expect(session.isWorking)
+        session.handle(.status(id: "agent", state: "working"))
+        session.handle(.status(id: nil, state: "idle"))
+        #expect(session.isWorking)
+        session.handle(.status(id: "agent", state: "done"))
+        #expect(!session.isWorking)
+        session.handle(.progress(active: true))
+        #expect(session.isWorking)
+        session.handle(.status(id: nil, state: "clear"))
+        #expect(session.isWorking)
+        session.handle(.progress(active: false))
+        #expect(!session.isWorking)
+        session.handle(.status(id: "agent", state: "working"))
+        session.handle(.commandEnd(exitCode: 0), at: Date())
+        #expect(!session.isWorking)
+    }
+
     @Test func restorationIsOnlyLightweightContext() throws {
         let model = TerminalModel()
         model.newTab(directory: "/private/tmp")

@@ -393,6 +393,7 @@ private struct SidebarItemRow: View {
                 title: session.displayTitle,
                 symbol: session.sidebarIcon,
                 isSelected: model.selectedTabIDs.contains(session.id),
+                isWorking: session.isWorking,
                 width: width,
                 acceptsPointer: acceptsPointer,
                 help: "\(session.displayTitle) — \(session.directory)",
@@ -550,6 +551,7 @@ private struct SidebarRow: View {
     let title: String
     let symbol: TerminalProgramIcon
     let isSelected: Bool
+    var isWorking = false
     let width: CGFloat
     var acceptsPointer = true
     let help: String
@@ -633,6 +635,7 @@ private struct SidebarRow: View {
                 title: title,
                 isSelected: isSelected,
                 isRenaming: isRenaming,
+                isWorking: isWorking,
                 onCommit: onCommitRename,
                 onCancel: onCancelRename
             )
@@ -797,6 +800,7 @@ private struct CombinedSidebarRow: View {
                 title: session.displayTitle,
                 isSelected: isSelected,
                 isRenaming: renaming == .tab(session.id),
+                isWorking: session.isWorking,
                 onCommit: { onCommitRename(session.id, $0) },
                 onCancel: onCancelRename
             )
@@ -913,17 +917,41 @@ private struct SidebarTitleLabel: View {
     let title: String
     let isSelected: Bool
     let isRenaming: Bool
+    var isWorking = false
     let onCommit: (String) -> Void
     let onCancel: () -> Void
 
     var body: some View {
-        SidebarInlineName(
-            text: title,
-            isSelected: isSelected,
-            isRenaming: isRenaming,
-            onCommit: onCommit,
-            onCancel: onCancel
-        )
+        let showsSpinner = isWorking && !isRenaming
+        HStack(spacing: 2) {
+            if showsSpinner {
+                SidebarWorkingSpinner(isSelected: isSelected)
+            }
+            SidebarInlineName(
+                text: ProgramActivity.sidebarTitle(title, isWorking: showsSpinner),
+                isSelected: isSelected,
+                isRenaming: isRenaming,
+                onCommit: onCommit,
+                onCancel: onCancel
+            )
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+struct SidebarWorkingSpinner: View {
+    var isSelected: Bool
+    private static let frames = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧"]
+    private static let interval: TimeInterval = 0.08
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: Self.interval)) { context in
+            let tick = Int(context.date.timeIntervalSinceReferenceDate / Self.interval)
+            Text(Self.frames[tick % Self.frames.count])
+                .font(.system(size: 13, weight: isSelected ? .medium : .regular))
+                .foregroundStyle(.primary)
+        }
+        .accessibilityHidden(true)
     }
 }
 

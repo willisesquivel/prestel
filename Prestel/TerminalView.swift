@@ -517,6 +517,16 @@ final class PrestelView: SwiftTerm.TerminalView {
         caretPressDragged = false
     }
 
+    /// The reply has to leave in order with SwiftTerm's own replies: Claude Code
+    /// counts the query as unanswered once its device-attributes reply arrives.
+    func answerProgramStatusQueries() {
+        guard let terminal = reflectedTerminal() as? Terminal else { return }
+        terminal.registerOscHandler(code: 7501) { [weak terminal] data in
+            guard data.first == UInt8(ascii: "?") else { return }
+            terminal?.sendResponse(ProgramActivity.statusQueryReply)
+        }
+    }
+
     /// The shell prompt can take the click. A full-screen app, or a program
     /// that asked for mouse reporting, keeps the click for itself.
     private var acceptsCaretClick: Bool {

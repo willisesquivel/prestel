@@ -1154,14 +1154,22 @@ private struct ActivityTabRow: View {
     private var rowContent: some View {
         HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
-                SidebarInlineName(
-                    text: session.displayTitle,
-                    isSelected: isSelected,
-                    isRenaming: isRenaming,
-                    onCommit: commitRename,
-                    onCancel: cancelRename,
-                    horizontalInset: 0
-                )
+                HStack(spacing: 4) {
+                    if session.isWorking && !isRenaming {
+                        SidebarWorkingSpinner(isSelected: isSelected)
+                    }
+                    SidebarInlineName(
+                        text: isRenaming
+                            ? session.displayTitle
+                            : ProgramActivity.sidebarTitle(session.displayTitle, isWorking: session.isWorking),
+                        isSelected: isSelected,
+                        isRenaming: isRenaming,
+                        onCommit: commitRename,
+                        onCancel: cancelRename,
+                        horizontalInset: 0
+                    )
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 .padding(.trailing, isHovered ? trailingAccessoryWidth + TabCloseMetrics.trailingInset : 0)
                 .animation(.easeInOut(duration: TabCloseMetrics.fadeDuration), value: isHovered)
                 detailLine

@@ -146,6 +146,7 @@ final class TerminalSession: NSObject, ObservableObject, Identifiable, TerminalV
     @Published private(set) var state: State = .ready
     @Published private(set) var attention: SessionAttention?
     @Published private(set) var activeProgram: TerminalProgram?
+    @Published private(set) var isWorking = false
     private(set) var surface: PrestelView?
     private(set) var process: LocalProcess?
     private var adapter: ProcessAdapter?
@@ -162,6 +163,8 @@ final class TerminalSession: NSObject, ObservableObject, Identifiable, TerminalV
     private var typedCommandIsCompound = false
     private var typedProgramForCommand: TerminalProgramResolution?
     private var shellCommandMetadataSeen = false
+    private var workingStatusIDs: Set<String> = []
+    private var progressActive = false
     /// Typed into the shell right after it starts (scripts opened from Finder).
     private var pendingInput: String?
 
@@ -209,6 +212,7 @@ final class TerminalSession: NSObject, ObservableObject, Identifiable, TerminalV
         let surface = PrestelView(frame: NSRect(x: 0, y: 0, width: 720, height: 500),
                                           options: TerminalOptions(cursorStyle: .steadyBlock, scrollback: 10_000))
         surface.terminalDelegate = self
+        surface.answerProgramStatusQueries()
         surface.applyPreferences()
         surface.setAccessibilityLabel("\(title) terminal")
         let adapter = ProcessAdapter()
@@ -216,6 +220,7 @@ final class TerminalSession: NSObject, ObservableObject, Identifiable, TerminalV
         adapter.onExit = { [weak self] code in
             guard let self, self.state != .closed else { return }
             self.state = .exited(code)
+            self.clearProgramActivity()
         }
         adapter.onFailure = { [weak self] message in
             guard let self, self.state != .closed else { return }
@@ -257,6 +262,8 @@ final class TerminalSession: NSObject, ObservableObject, Identifiable, TerminalV
             if event.code == 133 {
                 guard let mark = ShellMark(payload: event.payload) else { return }
                 Task { @MainActor in self?.handle(mark, at: date) }
+            } else if let activity = ProgramActivity(code: event.code, payload: event.payload) {
+                Task { @MainActor in self?.handle(activity) }
             } else if let message = TerminalNotification.message(code: event.code, payload: event.payload) {
                 Task { @MainActor in self?.requestAttention(.notification(message), at: date) }
             }
@@ -298,7 +305,37 @@ final class TerminalSession: NSObject, ObservableObject, Identifiable, TerminalV
         else { scheduleActiveProgramInspection() }
     }
 
+    func handle(_ activity: ProgramActivity) {
+        switch activity {
+        case .statusQuery:
+            return
+        case .status(let id, let state):
+            if state == "clear", id == nil {
+                workingStatusIDs.removeAll()
+            } else if state == "working" {
+                workingStatusIDs.insert(id ?? "")
+            } else {
+                workingStatusIDs.remove(id ?? "")
+            }
+        case .progress(let active):
+            progressActive = active
+        }
+        updateWorking()
+    }
+
+    private func clearProgramActivity() {
+        workingStatusIDs.removeAll()
+        progressActive = false
+        updateWorking()
+    }
+
+    private func updateWorking() {
+        let working = state == .running && (!workingStatusIDs.isEmpty || progressActive)
+        if isWorking != working { isWorking = working }
+    }
+
     private func endActiveCommand() {
+        clearProgramActivity()
         activeProgramRevealTask?.cancel()
         activeProgramRevealTask = nil
         activeProgramInspectionTask?.cancel()
