@@ -14,7 +14,8 @@ Unicode, IME input, and selection work as they do anywhere else.
   is the default color, so the glass shows through. See
   [TUI transparency](#tui-transparency-glass-background).
 - **Sidebar tabs.** Every row is a terminal tab. Search them, reopen closed
-  ones, and open new tabs in the current directory.
+  ones, and open new tabs in the current directory. A tab running Claude,
+  Codex, Gemini CLI, an editor or another known program shows its icon.
 - **Spaces and settled tabs.** Spaces keep separate groups of tabs in one
   window. Settling a tab tucks it away while its shell keeps running, so it
   can come back exactly where it was.
@@ -40,7 +41,7 @@ Unicode, IME input, and selection work as they do anywhere else.
 
 ## Install
 
-Download [Prestel 0.1.5](https://github.com/willisesquivel/prestel/releases/download/v0.1.5/Prestel-0.1.5.dmg).
+Download [Prestel 0.1.6](https://github.com/willisesquivel/prestel/releases/download/v0.1.6/Prestel-0.1.6.dmg).
 
 Open the DMG and drag Prestel into Applications.
 
@@ -50,7 +51,7 @@ opens without a Gatekeeper prompt.
 Prestel checks for newer builds in the background after install. Choose
 **Prestel → Check for Updates…** to look right away. Release notes for the
 current download are on the
-[v0.1.5 release](https://github.com/willisesquivel/prestel/releases/tag/v0.1.5).
+[v0.1.6 release](https://github.com/willisesquivel/prestel/releases/tag/v0.1.6).
 
 ## Code Review
 
