@@ -294,14 +294,14 @@ struct PrestelSettingsView: View {
 
                     SettingsContentSection(title: "Terminal") {
                         SettingsContentCard {
-                            SettingsContentRow(title: "Text size", detail: "Changes open terminals without changing the rest of the window", stacksControl: stacksControls) {
+                            SettingsContentRow(title: "Text size", detail: "Changes open terminals without changing the rest of the window.", stacksControl: stacksControls) {
                                 Stepper("\(Int(fontSize)) pt", value: $fontSize,
                                         in: Double(TerminalFontSize.minimum)...Double(TerminalFontSize.maximum))
                                     .controlSize(.small)
                                     .fixedSize()
                             }
                             SettingsContentDivider()
-                            SettingsContentRow(title: "Use Option as Meta", detail: "Send Option as a terminal key instead of typing alternate characters", stacksControl: stacksControls) {
+                            SettingsContentRow(title: "Use Option as Meta", detail: "Send Option as a terminal key instead of typing alternate characters.", stacksControl: stacksControls) {
                                 Toggle("Use Option as Meta", isOn: $optionAsMeta)
                                     .labelsHidden()
                                     .toggleStyle(.switch)
@@ -312,7 +312,7 @@ struct PrestelSettingsView: View {
 
                     SettingsContentSection(title: "Notifications") {
                         SettingsContentCard {
-                            SettingsContentRow(title: "Notify when long commands finish", detail: "Post a notification when a command that ran over 10 seconds ends while you are in another tab or app", stacksControl: stacksControls) {
+                            SettingsContentRow(title: "Notify when long commands finish", detail: "Post a notification when a command that ran over 10 seconds ends while you are in another tab or app.", stacksControl: stacksControls) {
                                 Toggle("Notify when long commands finish", isOn: $notifyLongCommands)
                                     .labelsHidden()
                                     .toggleStyle(.switch)
@@ -325,7 +325,7 @@ struct PrestelSettingsView: View {
                         SettingsContentCard {
                             SettingsContentRow(
                                 title: "Starting folder",
-                                detail: "Used when a new window has no folder to inherit from the current terminal",
+                                detail: "Used when a new window has no folder to inherit from the current terminal.",
                                 stacksControl: stacksControls
                             ) {
                                 VStack(alignment: .trailing, spacing: 4) {
@@ -346,7 +346,7 @@ struct PrestelSettingsView: View {
 
                     SettingsContentSection(title: "Windows") {
                         SettingsContentCard {
-                            SettingsContentRow(title: "Open sidebar in new windows", detail: "Restored windows keep their own sidebar state", stacksControl: stacksControls) {
+                            SettingsContentRow(title: "Open sidebar in new windows", detail: "Restored windows keep their own sidebar state.", stacksControl: stacksControls) {
                                 Toggle("Open sidebar in new windows", isOn: $openSidebarInNewWindows)
                                     .labelsHidden()
                                     .toggleStyle(.switch)
@@ -357,7 +357,7 @@ struct PrestelSettingsView: View {
 
                     SettingsContentSection(title: "Code review") {
                         SettingsContentCard {
-                            SettingsContentRow(title: "Expand files by default", detail: "Show each changed file’s details when opening a review", stacksControl: stacksControls) {
+                            SettingsContentRow(title: "Expand files by default", detail: "Show each changed file’s details when opening a review.", stacksControl: stacksControls) {
                                 Toggle("Expand files by default", isOn: $expandReviewFiles)
                                     .labelsHidden()
                                     .toggleStyle(.switch)
