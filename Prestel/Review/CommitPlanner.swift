@@ -129,12 +129,15 @@ enum CommitDigest {
         var isTestFile: Bool
     }
 
+    static let maxDiffLineLength = 240
+
     /// Trims a diff to roughly `budget` characters without a model. Every file
     /// keeps its header, short files stay whole, new files keep a structural
     /// outline from across the file, and modified files drop boilerplate/context
     /// before trimming hunk bodies evenly.
     static func fit(_ text: String, budget: Int) -> String {
         precondition(budget > 0)
+        let text = compactDataPayloads(text)
         guard text.count > budget else { return text }
 
         let parsed = parseSections(text)
@@ -725,6 +728,114 @@ enum CommitDigest {
         return kept.joined(separator: "\n") + "\n[truncated]"
     }
 
+    static func compactDataPayloads(_ text: String) -> String {
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+        var changed = false
+        var out: [String] = []
+        out.reserveCapacity(lines.count)
+        for raw in lines {
+            let line = String(raw)
+            let compacted = compactLine(line)
+            if compacted != line { changed = true }
+            out.append(compacted)
+        }
+        return changed ? out.joined(separator: "\n") : text
+    }
+
+    private static func compactLine(_ line: String) -> String {
+        if isMetadataHeader(line) { return line }
+        if line.count <= maxDiffLineLength
+            && !line.contains("d=\"")
+            && !line.contains("d='")
+            && !line.contains("points=\"")
+            && !line.contains("points='")
+            && !line.contains("base64,") {
+            return line
+        }
+        var result = collapseQuotedAttribute("d", in: line, placeholder: "[path data]")
+        result = collapseQuotedAttribute("points", in: result, placeholder: "[points data]")
+        result = collapseBase64Payloads(in: result)
+        if result.count > maxDiffLineLength {
+            return String(result.prefix(maxDiffLineLength)) + " [line truncated]"
+        }
+        return result
+    }
+
+    private static func isMetadataHeader(_ line: String) -> Bool {
+        line.hasPrefix("diff --git ")
+            || (line.hasPrefix("new file ") && !line.hasPrefix("new file mode "))
+            || line.hasPrefix("--- ")
+            || line.hasPrefix("+++ ")
+            || line.hasPrefix("rename from ")
+            || line.hasPrefix("rename to ")
+            || line.hasPrefix("Binary files ")
+            || line.hasPrefix("@@ ")
+    }
+
+    private static func collapseQuotedAttribute(
+        _ attribute: String,
+        in text: String,
+        placeholder: String,
+        minLength: Int = 80
+    ) -> String {
+        var result = text
+        for quote in ["\"", "'"] {
+            let needle = "\(attribute)=\(quote)"
+            var searchStart = result.startIndex
+            while let match = result.range(of: needle, range: searchStart..<result.endIndex) {
+                let validBoundary: Bool
+                if match.lowerBound == result.startIndex {
+                    validBoundary = true
+                } else {
+                    let prev = result[result.index(before: match.lowerBound)]
+                    validBoundary = prev.isWhitespace
+                }
+                guard validBoundary else {
+                    searchStart = match.upperBound
+                    continue
+                }
+                let valueStart = match.upperBound
+                guard let valueEnd = result[valueStart...].firstIndex(of: quote.first!) else {
+                    break
+                }
+                if result.distance(from: valueStart, to: valueEnd) > minLength {
+                    result.replaceSubrange(valueStart..<valueEnd, with: placeholder)
+                    let afterPlaceholder = result.index(valueStart, offsetBy: placeholder.count)
+                    searchStart = result.index(after: afterPlaceholder)
+                } else {
+                    searchStart = result.index(after: valueEnd)
+                }
+            }
+        }
+        return result
+    }
+
+    private static func collapseBase64Payloads(in text: String, minLength: Int = 80) -> String {
+        guard text.contains("base64,") else { return text }
+        var result = text
+        var searchStart = result.startIndex
+        while let match = result.range(of: "base64,", range: searchStart..<result.endIndex) {
+            let valueStart = match.upperBound
+            var cursor = valueStart
+            while cursor < result.endIndex {
+                let scalar = result[cursor]
+                if scalar.isASCII && (scalar.isLetter || scalar.isNumber || scalar == "+" || scalar == "/" || scalar == "=" || scalar == "-" || scalar == "_") {
+                    cursor = result.index(after: cursor)
+                } else {
+                    break
+                }
+            }
+            if result.distance(from: valueStart, to: cursor) > minLength {
+                let placeholder = "[base64 data]"
+                result.replaceSubrange(valueStart..<cursor, with: placeholder)
+                searchStart = result.index(valueStart, offsetBy: placeholder.count)
+            } else {
+                searchStart = cursor
+            }
+        }
+        return result
+    }
+
     /// `git diff` starts a file with `diff --git`; untracked files are previewed
     /// under a `new file <path>` line (git's own `new file mode` is not a start).
     private static func isSectionStart(_ line: Substring) -> Bool {
@@ -1108,7 +1219,8 @@ enum CommitMessagePrompt {
         generated: [ChangedFile] = [],
         diff: String,
         recentSubjects: [String],
-        stagedOnly: Bool = false
+        stagedOnly: Bool = false,
+        maxListedFiles: Int = CommitMessagePrompt.maxListedFiles
     ) -> String {
         let meaningful = CommitDigest.hasMeaningfulDiff(diff)
         var lines: [String] = []

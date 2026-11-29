@@ -49,14 +49,61 @@ enum CommitMessageGenerator {
     ) async throws -> String {
         if let reason = unavailableReason() { throw CommitNameError.unavailable(reason) }
 
+        let instructionTokens = await cachedInstructionTokenCount()
+        return try await generate(
+            repository: repository,
+            branch: branch,
+            files: files,
+            generated: generated,
+            diff: diff,
+            recentSubjects: recentSubjects,
+            stagedOnly: stagedOnly,
+            fitsContext: { prompt, bulletLimit in
+                await fitsContextWindow(prompt: prompt, bulletLimit: bulletLimit, instructionTokens: instructionTokens)
+            },
+            runAttempt: { prompt, bulletLimit, subjectStyle in
+                try await draft(
+                    prompt,
+                    bulletLimit: bulletLimit,
+                    subjectStyle: subjectStyle,
+                    onPartial: onPartial
+                )
+            }
+        )
+    }
+
+    static func generate(
+        repository: String,
+        branch: String,
+        files: [ChangedFile],
+        generated: [ChangedFile] = [],
+        diff: String,
+        recentSubjects: [String],
+        stagedOnly: Bool = false,
+        fitsContext: (String, Int) async -> Bool = { _, _ in true },
+        runAttempt: (String, Int, CommitMessagePrompt.SubjectStyle) async throws -> String
+    ) async throws -> String {
+        let attempts: [(diffBudget: Int, maxFiles: Int)] = [
+            (evidenceCharacters, CommitMessagePrompt.maxListedFiles),
+            (4_500, CommitMessagePrompt.maxListedFiles),
+            (2_500, CommitMessagePrompt.maxListedFiles),
+            (1_000, CommitMessagePrompt.maxListedFiles),
+            (500, CommitMessagePrompt.maxListedFiles),
+            (0, CommitMessagePrompt.maxListedFiles),
+            (0, 10)
+        ]
+
         var lastFailure = CommitNameError.tooLarge
         var prompt = ""
         var message = ""
         var bulletLimit = 0
+        var lastTriedPrompt: String?
+        var lastTriedBulletLimit: Int?
         let subjectStyle = CommitMessagePrompt.subjectStyle(from: recentSubjects)
-        for budget in [evidenceCharacters, 4_500, 2_500, 1_000, 0] {
+
+        for (index, plan) in attempts.enumerated() {
             try Task.checkCancellation()
-            let fittedDiff = budget > 0 ? CommitDigest.fit(diff, budget: budget) : ""
+            let fittedDiff = plan.diffBudget > 0 ? CommitDigest.fit(diff, budget: plan.diffBudget) : ""
             let attemptBulletLimit = CommitMessagePrompt.bulletLimit(
                 forFileCount: files.count,
                 hasMeaningfulDiff: CommitDigest.hasMeaningfulDiff(fittedDiff)
@@ -68,39 +115,163 @@ enum CommitMessageGenerator {
                 generated: generated,
                 diff: fittedDiff,
                 recentSubjects: recentSubjects,
-                stagedOnly: stagedOnly
+                stagedOnly: stagedOnly,
+                maxListedFiles: plan.maxFiles
             )
+            if attempt == lastTriedPrompt && attemptBulletLimit == lastTriedBulletLimit {
+                continue
+            }
+            let isLastAttempt = index == attempts.count - 1
+            if !isLastAttempt, !(await fitsContext(attempt, attemptBulletLimit)) {
+                lastFailure = .tooLarge
+                continue
+            }
+            lastTriedPrompt = attempt
+            lastTriedBulletLimit = attemptBulletLimit
             do {
-                message = try await draft(
-                    attempt,
-                    bulletLimit: attemptBulletLimit,
-                    subjectStyle: subjectStyle,
-                    onPartial: onPartial
-                )
+                message = try await runAttempt(attempt, attemptBulletLimit, subjectStyle)
                 prompt = attempt
                 bulletLimit = attemptBulletLimit
                 break
-            } catch let failure as CommitNameError where failure == .tooLarge || failure == .declined {
-                lastFailure = failure
+            } catch {
+                let mapped = mappedError(error)
+                if let failure = mapped as? CommitNameError, failure == .tooLarge || failure == .declined {
+                    lastFailure = failure
+                } else {
+                    throw mapped
+                }
             }
         }
         if prompt.isEmpty { throw lastFailure }
 
-        // One retry, only when the first subject says nothing ("Update files").
-        // That subject was never shown, so the retry streams in as a fresh draft.
         if CommitMessage.isWeak(CommitMessage.subjectLine(message)) {
-            message = try await draft("""
-                \(prompt)
-
+            let weakNote = """
                 A previous draft was too vague: \(CommitMessage.subjectLine(message))
                 Make the subject specific, using only facts supported by the changes.
-                """, bulletLimit: bulletLimit, subjectStyle: subjectStyle, onPartial: onPartial)
+                """
+            let retryPrompt = "\(prompt)\n\n\(weakNote)"
+            do {
+                if await fitsContext(retryPrompt, bulletLimit) {
+                    message = try await runAttempt(retryPrompt, bulletLimit, subjectStyle)
+                } else {
+                    throw CommitNameError.tooLarge
+                }
+            } catch {
+                let mapped = mappedError(error)
+                guard let failure = mapped as? CommitNameError, failure == .tooLarge || failure == .declined else {
+                    throw mapped
+                }
+                let compactPrompt = CommitMessagePrompt.body(
+                    repository: repository,
+                    branch: branch,
+                    files: files,
+                    generated: generated,
+                    diff: "",
+                    recentSubjects: recentSubjects,
+                    stagedOnly: stagedOnly,
+                    maxListedFiles: 10
+                ) + "\n\n" + weakNote
+                do {
+                    message = try await runAttempt(compactPrompt, 0, subjectStyle)
+                } catch {
+                    let retryMapped = mappedError(error)
+                    guard let retryFailure = retryMapped as? CommitNameError,
+                          retryFailure == .tooLarge || retryFailure == .declined else {
+                        throw retryMapped
+                    }
+                }
+            }
         }
         try Task.checkCancellation()
         let subject = CommitMessage.subjectLine(message)
         if subject.isEmpty { throw CommitNameError.empty }
         if CommitMessage.isWeak(subject) { throw CommitNameError.vague }
         return message
+    }
+
+    static func mappedError(_ error: Error) -> Error {
+        if error is CancellationError { return error }
+        if #available(macOS 27.0, *) {
+            if let lmError = error as? LanguageModelError {
+                switch lmError {
+                case .contextSizeExceeded:
+                    return CommitNameError.tooLarge
+                case .guardrailViolation, .refusal:
+                    return CommitNameError.declined
+                case .unsupportedLanguageOrLocale:
+                    return CommitNameError.unavailable("The on-device model does not support the current language.")
+                case .rateLimited:
+                    return CommitNameError.unavailable("The on-device model is busy. Try again in a moment.")
+                case .timeout:
+                    return CommitNameError.unavailable("Drafting timed out. Try again.")
+                default:
+                    return error
+                }
+            }
+            if let modelError = error as? SystemLanguageModel.Error {
+                switch modelError {
+                case .assetsUnavailable:
+                    return CommitNameError.unavailable("The on-device model is still downloading.")
+                @unknown default:
+                    return error
+                }
+            }
+        }
+        if let genError = error as? LanguageModelSession.GenerationError {
+            switch genError {
+            case .exceededContextWindowSize:
+                return CommitNameError.tooLarge
+            case .guardrailViolation, .refusal:
+                return CommitNameError.declined
+            case .assetsUnavailable:
+                return CommitNameError.unavailable("The on-device model is still downloading.")
+            case .unsupportedLanguageOrLocale:
+                return CommitNameError.unavailable("The on-device model does not support the current language.")
+            case .rateLimited:
+                return CommitNameError.unavailable("The on-device model is busy. Try again in a moment.")
+            default:
+                return error
+            }
+        }
+        return error
+    }
+
+    private static func cachedInstructionTokenCount() async -> Int? {
+        guard #available(macOS 26.4, *) else { return nil }
+        return try? await SystemLanguageModel.default.tokenCount(for: Instructions(CommitMessagePrompt.instructions))
+    }
+
+    private static func fitsContextWindow(prompt: String, bulletLimit: Int, instructionTokens: Int?) async -> Bool {
+        guard #available(macOS 26.4, *) else { return true }
+        let model = SystemLanguageModel.default
+        let contextSize = model.contextSize
+        guard contextSize > 0 else { return true }
+        let reservedResponse = bulletLimit <= 0 ? 160 : 450
+        let formattingMargin = 128
+        do {
+            let instructionsCount: Int
+            if let instructionTokens {
+                instructionsCount = instructionTokens
+            } else {
+                instructionsCount = try await model.tokenCount(for: Instructions(CommitMessagePrompt.instructions))
+            }
+            async let schemaTokens = model.tokenCount(for: generationSchema(for: bulletLimit))
+            async let promptTokens = model.tokenCount(for: Prompt(prompt))
+            let total = try await instructionsCount + schemaTokens + promptTokens + reservedResponse + formattingMargin
+            return total <= contextSize
+        } catch {
+            return true
+        }
+    }
+
+    private static func generationSchema(for bulletLimit: Int) -> GenerationSchema {
+        switch bulletLimit {
+        case ...0: CommitSubjectOnlyDraft.generationSchema
+        case 1, 2: CommitDraft2.generationSchema
+        case 3: CommitDraft3.generationSchema
+        case 4: CommitDraft4.generationSchema
+        default: CommitDraft5.generationSchema
+        }
     }
 
     private static func draft(
@@ -110,7 +281,7 @@ enum CommitMessageGenerator {
         onPartial: @MainActor @Sendable (String) -> Void
     ) async throws -> String {
         let session = LanguageModelSession(instructions: CommitMessagePrompt.instructions)
-        let options = GenerationOptions(temperature: 0.2, maximumResponseTokens: 600)
+        let options = GenerationOptions(temperature: 0.2, maximumResponseTokens: bulletLimit <= 0 ? 150 : 600)
         var message = ""
 
         func publish(subject: String?, bullets: [String]?) async {
@@ -151,10 +322,8 @@ enum CommitMessageGenerator {
                 }
             }
             return message
-        } catch LanguageModelSession.GenerationError.exceededContextWindowSize {
-            throw CommitNameError.tooLarge
-        } catch LanguageModelSession.GenerationError.guardrailViolation {
-            throw CommitNameError.declined
+        } catch {
+            throw mappedError(error)
         }
     }
 }

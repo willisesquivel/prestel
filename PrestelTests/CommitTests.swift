@@ -1,4 +1,5 @@
 import Foundation
+import FoundationModels
 import Testing
 @testable import Prestel
 
@@ -903,6 +904,97 @@ struct CommitTests {
             maxBullets: 0
         )
         #expect(suppressed == "Add file")
+    }
+
+    @Test func fitCompactsSvgPathAndBase64PayloadsAndLongLines() {
+        let coords = String(repeating: "1693.2,1152.4C1695.5,1084.5 ", count: 80)
+        let base64 = String(repeating: "QUJDREVGR0hJSktMTU5PUA==", count: 20)
+        let minified = String(repeating: "const a=1;", count: 60)
+        let diff = """
+        diff --git a/public/brand/prestel-terminal.svg b/public/brand/prestel-terminal.svg
+        @@ -5,3 +5,3 @@
+        -        <path d="M\(coords)Z" fill="#000"/>
+        +        <path transform="translate(-802 0)" d="M\(coords)Z" fill="#111"/>
+        +        <image href="data:image/png;base64,\(base64)"/>
+        +        \(minified)
+        """
+        let fitted = CommitDigest.fit(diff, budget: CommitMessageGenerator.evidenceCharacters)
+        #expect(fitted.count < 1_000)
+        #expect(fitted.contains(#"transform="translate(-802 0)""#))
+        #expect(fitted.contains(#"d="[path data]""#))
+        #expect(fitted.contains(##"fill="#111""##))
+        #expect(fitted.contains("base64,[base64 data]"))
+        #expect(fitted.contains("[line truncated]"))
+        #expect(!fitted.contains("1693.2,1152.4C1695.5"))
+        #expect(CommitDigest.hasMeaningfulDiff(fitted))
+    }
+
+    @Test func mappedErrorTranslatesModernAndLegacyFoundationModelsErrors() {
+        if #available(macOS 27.0, *) {
+            let overflow = LanguageModelError.contextSizeExceeded(.init(contextSize: 4096, tokenCount: 5100, debugDescription: "too large"))
+            let guardrail = LanguageModelError.guardrailViolation(.init(debugDescription: "blocked"))
+            let refusal = LanguageModelError.refusal(.init(explanation: "nope", debugDescription: "refused"))
+            let assets = SystemLanguageModel.Error.assetsUnavailable(.init(debugDescription: "downloading"))
+            #expect(CommitMessageGenerator.mappedError(overflow) as? CommitNameError == .tooLarge)
+            #expect(CommitMessageGenerator.mappedError(guardrail) as? CommitNameError == .declined)
+            #expect(CommitMessageGenerator.mappedError(refusal) as? CommitNameError == .declined)
+            if case .unavailable = CommitMessageGenerator.mappedError(assets) as? CommitNameError {
+            } else {
+                Issue.record("Expected assetsUnavailable to map to CommitNameError.unavailable")
+            }
+        }
+        #expect(CommitMessageGenerator.mappedError(CancellationError()) is CancellationError)
+    }
+
+    @Test func generateShrinksPromptOnContextOverflowAndProtectsWeakRetry() async throws {
+        let files = [
+            sample("public/brand/prestel-terminal.svg", additions: 2, deletions: 2),
+            sample("Resources/prestel icon.svg", additions: 7, deletions: 5)
+        ]
+        let largeDiff = "diff --git a/a.swift b/a.swift\n" + String(repeating: "+let line = 1234567890\n", count: 400)
+        var observedPrompts: [String] = []
+        let subject = try await CommitMessageGenerator.generate(
+            repository: "prestel-landing-page",
+            branch: "main",
+            files: files,
+            diff: largeDiff,
+            recentSubjects: ["Update hero copy"],
+            runAttempt: { prompt, _, _ in
+                observedPrompts.append(prompt)
+                if prompt.count > 1_600 {
+                    if #available(macOS 27.0, *) {
+                        throw LanguageModelError.contextSizeExceeded(.init(contextSize: 4096, tokenCount: 4500, debugDescription: "overflow"))
+                    }
+                    throw CommitNameError.tooLarge
+                }
+                return "Update Prestel icon and terminal SVG assets"
+            }
+        )
+        #expect(subject == "Update Prestel icon and terminal SVG assets")
+        #expect(observedPrompts.count >= 2)
+        #expect(observedPrompts.last!.count <= 1_600)
+
+        var retryCount = 0
+        let recovered = try await CommitMessageGenerator.generate(
+            repository: "prestel-landing-page",
+            branch: "main",
+            files: files,
+            diff: largeDiff,
+            recentSubjects: ["Update hero copy"],
+            runAttempt: { prompt, bulletLimit, _ in
+                retryCount += 1
+                if retryCount == 1 {
+                    return "Update files"
+                }
+                if bulletLimit > 0 {
+                    throw CommitNameError.tooLarge
+                }
+                #expect(prompt.contains("A previous draft was too vague"))
+                return "Adjust Prestel icon SVG transforms"
+            }
+        )
+        #expect(recovered == "Adjust Prestel icon SVG transforms")
+        #expect(retryCount == 3)
     }
 }
 
