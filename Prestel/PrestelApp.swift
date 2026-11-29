@@ -330,7 +330,6 @@ struct PrestelSettingsView: View {
                                         .truncationMode(.middle)
                                         .textSelection(.enabled)
                                         .help(selectedDirectoryPath)
-                                        .accessibilityLabel("Starting folder: \(selectedDirectoryPath)")
                                         .frame(maxWidth: 180, alignment: .trailing)
                                 }
                             }
