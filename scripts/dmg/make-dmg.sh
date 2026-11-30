@@ -4,9 +4,9 @@
 # To also notarize and staple, store Apple notary credentials once with
 # `xcrun notarytool store-credentials notary ...` then run:
 #   PRESTEL_NOTARY_PROFILE=notary scripts/dmg/make-dmg.sh Prestel.app out.dmg
-# When the Sparkle tools are installed (sign_update on PATH, or under
-# ~/.sparkle-tools/bin, or PRESTEL_SIGN_UPDATE=/path/to/sign_update), the DMG
-# is also signed for Sparkle updates and appended to appcast.xml.
+# When sign_update is found (PRESTEL_SIGN_UPDATE, PATH, ~/.sparkle-tools/bin, or
+# the Sparkle package Xcode resolved for Prestel), the DMG is also signed for
+# Sparkle updates and appended to appcast.xml.
 set -euo pipefail
 here=${0:A:h}
 app=${1:?path to Prestel.app}
@@ -32,7 +32,13 @@ if [[ -n ${PRESTEL_NOTARY_PROFILE:-} ]]; then
   xcrun stapler staple "$out"
 fi
 
-sign_update=${PRESTEL_SIGN_UPDATE:-$(command -v sign_update || echo "$HOME/.sparkle-tools/bin/sign_update")}
+sign_update=${PRESTEL_SIGN_UPDATE:-$(command -v sign_update || true)}
+if [[ -z $sign_update ]]; then
+  for candidate in "$HOME/.sparkle-tools/bin/sign_update" \
+      "$HOME"/Library/Developer/Xcode/DerivedData/Prestel-*/SourcePackages/artifacts/sparkle/Sparkle/bin/sign_update(N); do
+    if [[ -x $candidate ]]; then sign_update=$candidate; break; fi
+  done
+fi
 appcast=$here/../../appcast.xml
 if [[ -x $sign_update && -f $appcast ]]; then
   version=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$app/Contents/Info.plist")
