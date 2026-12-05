@@ -339,8 +339,9 @@ private struct SidebarItemRow: View {
                     nextItem: nextItem,
                     selectedTabIDs: model.selectedTabIDs
                 )
+                .animation(.easeInOut(duration: 0.16), value: model.selectedTabIDs)
             }
-            .animation(.easeInOut(duration: 0.16), value: model.selectedTabIDs)
+            .geometryGroup()
             .sidebarRowMatch(.tab(item.members.first ?? item.id), enabled: acceptsPointer)
             .sidebarFlightFrame(
                 item.members.first ?? item.id,
@@ -363,6 +364,8 @@ private struct SidebarItemRow: View {
                 leading: leading,
                 trailing: trailing,
                 selectedTabIDs: model.selectedTabIDs,
+                leadingShortcutHint: model.showsTabShortcutHints ? model.tabShortcutNumber(for: leading.id) : nil,
+                trailingShortcutHint: model.showsTabShortcutHints ? model.tabShortcutNumber(for: trailing.id) : nil,
                 width: width,
                 acceptsPointer: acceptsPointer,
                 renaming: renaming,
@@ -394,6 +397,7 @@ private struct SidebarItemRow: View {
                 symbol: session.sidebarIcon,
                 isSelected: model.selectedTabIDs.contains(session.id),
                 isWorking: session.isWorking,
+                shortcutHint: model.showsTabShortcutHints ? model.tabShortcutNumber(for: session.id) : nil,
                 width: width,
                 acceptsPointer: acceptsPointer,
                 help: "\(session.displayTitle) — \(session.directory)",
@@ -552,6 +556,7 @@ private struct SidebarRow: View {
     let symbol: TerminalProgramIcon
     let isSelected: Bool
     var isWorking = false
+    var shortcutHint: Int? = nil
     let width: CGFloat
     var acceptsPointer = true
     let help: String
@@ -604,11 +609,11 @@ private struct SidebarRow: View {
                         onDoubleClick: onDoubleClick,
                         onNewFolder: onNewFolder,
                         onRemoveFromFolder: onRemoveFromFolder,
-                        folderDestinations: folderDestinations
+                        folderDestinations: folderDestinations,
+                        closeButtonEnabled: shortcutHint == nil
                     )
                 }
             }
-            .animation(.easeInOut(duration: 0.16), value: isSelected)
             .frame(width: width)
             .contentShape(
                 .focusEffect,
@@ -640,12 +645,17 @@ private struct SidebarRow: View {
                 onCancel: onCancelRename
             )
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.trailing, isHovered && !isRenaming ? TabCloseMetrics.side + TabCloseMetrics.trailingInset : 0)
+            .padding(.trailing, isHovered && !isRenaming && shortcutHint == nil ? TabCloseMetrics.side + TabCloseMetrics.trailingInset : 0)
             .animation(.easeInOut(duration: TabCloseMetrics.fadeDuration), value: isHovered)
             Spacer(minLength: 0)
+            if let shortcutHint {
+                SidebarShortcutHint(number: shortcutHint)
+                    .transition(.opacity)
+            }
         }
         .padding(.horizontal, 8)
         .frame(height: ShellMetrics.sidebarRowHeight)
+        .animation(.easeOut(duration: 0.12), value: shortcutHint)
         .contentShape(
             .interaction,
             RoundedRectangle(cornerRadius: 7, style: .continuous)
@@ -671,6 +681,8 @@ private struct CombinedSidebarRow: View {
     let leading: TerminalSession
     let trailing: TerminalSession
     let selectedTabIDs: Set<UUID>
+    var leadingShortcutHint: Int? = nil
+    var trailingShortcutHint: Int? = nil
     let width: CGFloat
     var acceptsPointer = true
     let renaming: SidebarRenameTarget?
@@ -704,7 +716,8 @@ private struct CombinedSidebarRow: View {
             segment(
                 session: leading,
                 isSelected: selectedTabIDs.contains(leading.id),
-                isHovered: hoveringLeading
+                isHovered: hoveringLeading,
+                shortcutHint: leadingShortcutHint
             )
             ZStack {
                 Rectangle()
@@ -717,11 +730,11 @@ private struct CombinedSidebarRow: View {
             segment(
                 session: trailing,
                 isSelected: selectedTabIDs.contains(trailing.id),
-                isHovered: hoveringTrailing
+                isHovered: hoveringTrailing,
+                shortcutHint: trailingShortcutHint
             )
         }
         .frame(height: ShellMetrics.sidebarRowHeight)
-        .animation(.easeInOut(duration: 0.16), value: selectedTabIDs)
         .frame(width: width)
         .help("\(leading.displayTitle) / \(trailing.displayTitle)")
     }
@@ -730,17 +743,18 @@ private struct CombinedSidebarRow: View {
     private func segment(
         session: TerminalSession,
         isSelected: Bool,
-        isHovered: Bool
+        isHovered: Bool,
+        shortcutHint: Int?
     ) -> some View {
         let renamingThis = renaming == .tab(session.id)
         Group {
             if renamingThis {
-            segmentLabel(session: session, isSelected: isSelected, isHovered: isHovered)
+            segmentLabel(session: session, isSelected: isSelected, isHovered: isHovered, shortcutHint: shortcutHint)
         } else {
             Button {
                 onSelect(session.id)
             } label: {
-                segmentLabel(session: session, isSelected: isSelected, isHovered: isHovered)
+                segmentLabel(session: session, isSelected: isSelected, isHovered: isHovered, shortcutHint: shortcutHint)
             }
             .buttonStyle(.plain)
             .overlay {
@@ -766,7 +780,8 @@ private struct CombinedSidebarRow: View {
                     onDoubleClick: { onDoubleClick(session.id) },
                     onNewFolder: { onNewFolder(session.id) },
                     onRemoveFromFolder: onRemoveFromFolder.map { remove in { remove(session.id) } },
-                    folderDestinations: folderDestinations
+                    folderDestinations: folderDestinations,
+                    closeButtonEnabled: shortcutHint == nil
                 )
                 }
             }
@@ -792,7 +807,8 @@ private struct CombinedSidebarRow: View {
     private func segmentLabel(
         session: TerminalSession,
         isSelected: Bool,
-        isHovered: Bool
+        isHovered: Bool,
+        shortcutHint: Int?
     ) -> some View {
         HStack(spacing: 8) {
             SidebarTile(symbol: session.sidebarIcon, boxable: true)
@@ -805,12 +821,17 @@ private struct CombinedSidebarRow: View {
                 onCancel: onCancelRename
             )
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.trailing, isHovered && renaming != .tab(session.id) ? TabCloseMetrics.side + TabCloseMetrics.trailingInset : 0)
+            .padding(.trailing, isHovered && renaming != .tab(session.id) && shortcutHint == nil ? TabCloseMetrics.side + TabCloseMetrics.trailingInset : 0)
             .animation(.easeInOut(duration: TabCloseMetrics.fadeDuration), value: isHovered)
             Spacer(minLength: 0)
+            if let shortcutHint {
+                SidebarShortcutHint(number: shortcutHint)
+                    .transition(.opacity)
+            }
         }
         .padding(.horizontal, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .animation(.easeOut(duration: 0.12), value: shortcutHint)
         .background {
             RoundedRectangle(cornerRadius: 7, style: .continuous)
                 .fill(segmentBackground(isSelected: isSelected, isHovered: isHovered))
@@ -874,6 +895,8 @@ private struct FolderSidebarRow: View {
         .background {
             RoundedRectangle(cornerRadius: 7, style: .continuous)
                 .fill(backgroundColor)
+                .animation(.easeInOut(duration: 0.14), value: isHovered)
+                .animation(.easeInOut(duration: 0.16), value: isActive)
         }
         .overlay {
             if !isRenaming, !showsActivity {
@@ -892,8 +915,7 @@ private struct FolderSidebarRow: View {
                 )
             }
         }
-        .animation(.easeInOut(duration: 0.14), value: hover.hoveredRowKey)
-        .animation(.easeInOut(duration: 0.16), value: isActive)
+        .geometryGroup()
         // The activity view has no folder row: this one clears out at once when it opens, and
         // slides back from its first tab's row when it closes (see `SidebarActivityList`).
         .opacity(showsActivity ? 0 : 1)
@@ -909,6 +931,19 @@ private struct FolderSidebarRow: View {
         if isActive { return Color.primary.opacity(0.16) }
         if isHovered { return Color.primary.opacity(0.075) }
         return .clear
+    }
+}
+
+struct SidebarShortcutHint: View {
+    let number: Int
+
+    var body: some View {
+        Text("⌘\(number)")
+            .font(.system(size: 12, weight: .medium))
+            .monospacedDigit()
+            .foregroundStyle(.secondary)
+            .fixedSize()
+            .accessibilityHidden(true)
     }
 }
 
@@ -955,7 +990,37 @@ struct SidebarWorkingSpinner: View {
     }
 }
 
-struct SidebarInlineName: NSViewRepresentable {
+struct SidebarInlineName: View {
+    var text: String
+    var isSelected: Bool
+    var isRenaming: Bool
+    var onCommit: (String) -> Void
+    var onCancel: () -> Void
+    var horizontalInset: CGFloat = 2
+
+    var body: some View {
+        if isRenaming {
+            SidebarInlineNameEditor(
+                text: text,
+                isSelected: isSelected,
+                isRenaming: isRenaming,
+                onCommit: onCommit,
+                onCancel: onCancel,
+                horizontalInset: horizontalInset
+            )
+        } else {
+            Text(text)
+                .font(.system(size: 13, weight: isSelected ? .medium : .regular))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .padding(.horizontal, horizontalInset)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+private struct SidebarInlineNameEditor: NSViewRepresentable {
     var text: String
     var isSelected: Bool
     var isRenaming: Bool
@@ -1303,19 +1368,34 @@ struct SidebarTile: View {
     var boxable = false
 
     @Environment(\.colorScheme) private var colorScheme
-    @AppStorage(SidebarDefaults.boxedIcons) private var boxesIcons = true
+    @AppStorage(SidebarDefaults.tabIconStyle) private var tabIconStyleRaw = SidebarDefaults.defaultTabIconStyle.rawValue
+
+    private var iconStyle: TabIconStyle {
+        TabIconStyle(rawValue: tabIconStyleRaw) ?? SidebarDefaults.defaultTabIconStyle
+    }
 
     var body: some View {
-        if boxable && boxesIcons {
-            box
+        if boxable {
+            switch iconStyle {
+            case .plain:
+                plain
+            case .boxed:
+                box
+            case .soft:
+                softBox
+            }
         } else {
-            glyph(size: size * 0.76, tint: .primary.opacity(0.78))
-                .frame(width: size, height: size)
+            plain
         }
     }
 
-    private func glyph(size: CGFloat, tint: Color) -> some View {
-        TerminalProgramIconView(icon: symbol, size: size, tint: tint)
+    private var plain: some View {
+        glyph(size: size * 0.76, tint: .primary.opacity(0.78))
+            .frame(width: size, height: size)
+    }
+
+    private func glyph(size: CGFloat, tint: Color, weight: Font.Weight = .regular) -> some View {
+        TerminalProgramIconView(icon: symbol, size: size, tint: tint, weight: weight)
             .id(symbol)
             .transition(.opacity)
             .animation(.easeOut(duration: 0.12), value: symbol)
@@ -1330,6 +1410,12 @@ struct SidebarTile: View {
                 startPoint: .top,
                 endPoint: .bottom
             ))
+            .shadow(
+                color: Color(nsColor: style.shadow),
+                radius: IconBoxStyle.shadowBlur,
+                x: 0,
+                y: IconBoxStyle.shadowDrop
+            )
             .overlay {
                 shape.strokeBorder(
                     LinearGradient(
@@ -1344,11 +1430,21 @@ struct SidebarTile: View {
                 glyph(size: size * IconBoxStyle.glyphRatio, tint: Color(nsColor: style.glyph))
             }
             .frame(width: size, height: size)
-            .shadow(
-                color: Color(nsColor: style.shadow),
-                radius: IconBoxStyle.shadowBlur,
-                x: 0,
-                y: IconBoxStyle.shadowDrop
-            )
+    }
+
+    private var softBox: some View {
+        let shape = RoundedRectangle(cornerRadius: size * SoftIconBoxStyle.cornerRatio, style: .continuous)
+        let ratio: CGFloat
+        if case .asset = symbol {
+            ratio = SoftIconBoxStyle.assetGlyphRatio
+        } else {
+            ratio = SoftIconBoxStyle.glyphRatio
+        }
+        return ZStack {
+            shape
+                .fill(Color.primary.opacity(SoftIconBoxStyle.fillOpacity(dark: colorScheme == .dark)))
+            glyph(size: size * ratio, tint: .primary, weight: .medium)
+        }
+        .frame(width: size, height: size)
     }
 }

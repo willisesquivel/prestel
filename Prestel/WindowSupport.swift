@@ -110,6 +110,8 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, NSMe
     private var pendingRefresh = false
     private var savedForQuit: WindowDescriptor?
     private var keyMonitor: Any?
+    private var modifierMonitor: Any?
+    private var shortcutHintWorkItem: DispatchWorkItem?
 
     init(model: TerminalModel) {
         self.model = model
@@ -186,11 +188,70 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, NSMe
         // see two movements (ESC-b plus Alt+Left, for example).
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
+            self.restartTabShortcutHintTimerIfNeeded(forKeyDown: event)
             return self.interceptTerminalKeyDown(event)
+        }
+        modifierMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+            self?.updateTabShortcutHints(resetForModifierKeyCode: event.keyCode)
+            return event
         }
         refresh()
     }
     required init?(coder: NSCoder) { fatalError("Use init(model:)") }
+
+    private var commandKeyIsDown: Bool {
+        NSEvent.modifierFlags.contains(.command)
+            || CGEventSource.flagsState(.combinedSessionState).contains(.maskCommand)
+    }
+
+    private func updateTabShortcutHints(resetForModifierKeyCode keyCode: UInt16? = nil) {
+        let commandDown = commandKeyIsDown
+        if let keyCode, commandDown, keyCode != 54, keyCode != 55 {
+            restartTabShortcutHintTimer()
+        }
+        guard let window, window.isKeyWindow, commandDown else {
+            cancelTabShortcutHintWorkItem()
+            model.setTabShortcutHintsVisible(false)
+            return
+        }
+        scheduleTabShortcutHintTimer()
+    }
+
+    private func restartTabShortcutHintTimerIfNeeded(forKeyDown event: NSEvent) {
+        guard commandKeyIsDown, !isTabShortcutDigit(event) else { return }
+        restartTabShortcutHintTimer()
+    }
+
+    private func isTabShortcutDigit(_ event: NSEvent) -> Bool {
+        guard let characters = event.charactersIgnoringModifiers,
+              characters.count == 1,
+              let character = characters.first else { return false }
+        return "123456789".contains(character)
+    }
+
+    private func restartTabShortcutHintTimer() {
+        cancelTabShortcutHintWorkItem()
+        model.setTabShortcutHintsVisible(false)
+        scheduleTabShortcutHintTimer()
+    }
+
+    private func scheduleTabShortcutHintTimer() {
+        guard let window, window.isKeyWindow, commandKeyIsDown,
+              shortcutHintWorkItem == nil, !model.showsTabShortcutHints else { return }
+        let workItem = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.shortcutHintWorkItem = nil
+            guard self.window?.isKeyWindow == true, self.commandKeyIsDown else { return }
+            self.model.setTabShortcutHintsVisible(true)
+        }
+        shortcutHintWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: workItem)
+    }
+
+    private func cancelTabShortcutHintWorkItem() {
+        shortcutHintWorkItem?.cancel()
+        shortcutHintWorkItem = nil
+    }
 
     private func scheduleRefresh() {
         guard !pendingRefresh else { return }
@@ -442,15 +503,24 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, NSMe
         review.shutdown()
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
+        if let modifierMonitor { NSEvent.removeMonitor(modifierMonitor) }
+        modifierMonitor = nil
+        cancelTabShortcutHintWorkItem()
+        model.setTabShortcutHintsVisible(false)
         model.closeAll()
         onClose?(model.id)
     }
     func windowDidBecomeKey(_ notification: Notification) {
         model.acknowledgeVisibleTabs()
         AppDelegate.current?.commandRevision &+= 1
+        updateTabShortcutHints()
         focusTerminal()
     }
-    func windowDidResignKey(_ notification: Notification) { AppDelegate.current?.commandRevision &+= 1 }
+    func windowDidResignKey(_ notification: Notification) {
+        cancelTabShortcutHintWorkItem()
+        model.setTabShortcutHintsVisible(false)
+        AppDelegate.current?.commandRevision &+= 1
+    }
     func windowDidResize(_ notification: Notification) {
         window?.invalidateRestorableState()
     }
@@ -602,7 +672,7 @@ struct TerminalToolbarHeader: View {
     @ObservedObject var session: TerminalSession
     var body: some View {
         HStack(spacing: 8) {
-            SidebarTile(symbol: session.kind == .settings ? "gearshape.fill" : "terminal", size: 22)
+            SidebarTile(symbol: session.sidebarIcon, size: 22, boxable: true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(session.displayTitle)
                     .font(.system(size: 13, weight: .semibold))

@@ -96,6 +96,29 @@ struct PrestelTests {
         #expect(model.selectedTab?.kind == .settings)
     }
 
+    @Test func tabShortcutNumbersMatchTheShortcutsTheyAdvertise() {
+        let model = TerminalModel()
+        for _ in 0..<9 { model.newTab() }
+        let ids = model.tabs.map(\.id)
+
+        for index in 0..<8 {
+            #expect(model.tabShortcutNumber(for: ids[index]) == index + 1)
+        }
+        #expect(model.tabShortcutNumber(for: ids[8]) == nil)
+        #expect(model.tabShortcutNumber(for: ids[9]) == 9)
+    }
+
+    @Test func tabShortcutNumbersPreferDirectPositionsForShortLists() {
+        let model = TerminalModel()
+        model.newTab()
+        model.newTab()
+        let ids = model.tabs.map(\.id)
+
+        #expect(model.tabShortcutNumber(for: ids[0]) == 1)
+        #expect(model.tabShortcutNumber(for: ids[1]) == 2)
+        #expect(model.tabShortcutNumber(for: ids[2]) == 3)
+    }
+
     @Test func numberedTabSelectionKeepsFolderOrderDuringSearchAndCollapse() throws {
         let model = TerminalModel()
         let a = model.selectedID!

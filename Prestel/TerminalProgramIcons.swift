@@ -131,7 +131,19 @@ struct IconBoxStyle {
         bottom = NSColor(srgbRed: 139 / 255, green: 139 / 255, blue: 144 / 255, alpha: 1)
         rim = [NSColor(white: 1, alpha: 0.26), NSColor(white: 1, alpha: 0.04), NSColor(white: 1, alpha: 0.08)]
         glyph = NSColor(white: 0.97, alpha: 1)
-        shadow = NSColor(white: 0, alpha: dark ? 0.5 : 0.28)
+        shadow = NSColor(white: 0, alpha: dark ? 0.28 : 0.15)
+    }
+}
+
+struct SoftIconBoxStyle {
+    /// Matches Lume's settings sidebar tab icon (22pt rounded square, 6pt continuous radius,
+    /// `Color.primary.opacity(dark ? 0.08 : 0.06)` fill, `.primary` monochrome glyph at 12pt medium).
+    static let cornerRatio: CGFloat = 6.0 / 22.0
+    static let glyphRatio: CGFloat = 0.66
+    static let assetGlyphRatio: CGFloat = 0.62
+
+    static func fillOpacity(dark: Bool) -> Double {
+        dark ? 0.08 : 0.06
     }
 }
 
@@ -176,13 +188,31 @@ enum TerminalProgramIconArt {
         draw(icon, in: glyphRect, color: style.glyph)
     }
 
-    static func draw(_ icon: TerminalProgramIcon, in rect: CGRect, color: NSColor) {
+    static func drawSoftBox(_ icon: TerminalProgramIcon, in rect: CGRect) {
+        let dark = NSAppearance.currentDrawing().bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        let radius = rect.width * SoftIconBoxStyle.cornerRatio
+        let path = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
+        NSColor.labelColor.withAlphaComponent(SoftIconBoxStyle.fillOpacity(dark: dark)).setFill()
+        path.fill()
+
+        let ratio: CGFloat
+        if case .asset = icon {
+            ratio = SoftIconBoxStyle.assetGlyphRatio
+        } else {
+            ratio = SoftIconBoxStyle.glyphRatio
+        }
+        let side = rect.width * ratio
+        let glyphRect = CGRect(x: rect.midX - side / 2, y: rect.midY - side / 2, width: side, height: side)
+        draw(icon, in: glyphRect, color: .labelColor, weight: .medium)
+    }
+
+    static func draw(_ icon: TerminalProgramIcon, in rect: CGRect, color: NSColor, weight: NSFont.Weight = .regular) {
         switch icon {
         case .asset(let key):
             guard let image = TerminalProgramIconCatalog.tintedImage(for: key, color: color, size: max(rect.width, rect.height) * 2) else { return }
             image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1)
         case .sfSymbol(let name):
-            let configuration = NSImage.SymbolConfiguration(pointSize: rect.width * 0.78, weight: .regular)
+            let configuration = NSImage.SymbolConfiguration(pointSize: rect.width * 0.78, weight: weight)
                 .applying(.init(paletteColors: [color]))
             guard let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
                 .withSymbolConfiguration(configuration) else { return }
@@ -197,6 +227,7 @@ struct TerminalProgramIconView: View {
     let icon: TerminalProgramIcon
     var size: CGFloat = 12
     var tint: Color = .primary
+    var weight: Font.Weight = .regular
 
     var body: some View {
         Group {
@@ -211,7 +242,7 @@ struct TerminalProgramIconView: View {
                 }
             case .sfSymbol(let name):
                 Image(systemName: name)
-                    .font(.system(size: size * 0.82, weight: .regular))
+                    .font(.system(size: size * 0.82, weight: weight))
                     .symbolRenderingMode(.monochrome)
             }
         }

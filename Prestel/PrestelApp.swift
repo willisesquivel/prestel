@@ -247,7 +247,7 @@ struct PrestelSettingsView: View {
     @AppStorage("openSidebarInNewWindows") private var openSidebarInNewWindows = true
     @AppStorage("reviewExpandFilesByDefault") private var expandReviewFiles = false
     @AppStorage(CommandNotifier.defaultsKey) private var notifyLongCommands = true
-    @AppStorage(SidebarDefaults.boxedIcons) private var boxedIcons = true
+    @AppStorage(SidebarDefaults.tabIconStyle) private var tabIconStyle = SidebarDefaults.defaultTabIconStyle.rawValue
 
     var body: some View {
         GeometryReader { proxy in
@@ -283,11 +283,27 @@ struct PrestelSettingsView: View {
                                 .padding(.vertical, 12)
                             }
                             SettingsContentDivider()
-                            SettingsContentRow(title: "Boxed tab icons", detail: "Show each tab’s icon on a gray tile.", stacksControl: stacksControls) {
-                                Toggle("Boxed tab icons", isOn: $boxedIcons)
-                                    .labelsHidden()
-                                    .toggleStyle(.switch)
-                                    .controlSize(.small)
+                            if compactAppearancePicker {
+                                VStack(alignment: .leading, spacing: 14) {
+                                    SettingsContentLabel(
+                                        title: "Tab icons style",
+                                        detail: "Choose how icons appear next to tabs in the sidebar."
+                                    )
+                                    SettingsTabIconStylePicker(selection: $tabIconStyle, isCompact: true)
+                                }
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 12)
+                            } else {
+                                HStack(alignment: .top, spacing: 16) {
+                                    SettingsContentLabel(
+                                        title: "Tab icons style",
+                                        detail: "Choose how icons appear next to tabs in the sidebar."
+                                    )
+                                    Spacer(minLength: 12)
+                                    SettingsTabIconStylePicker(selection: $tabIconStyle, isCompact: false)
+                                }
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 12)
                             }
                         }
                     }
@@ -576,6 +592,98 @@ private struct SettingsAppearancePreview: View {
             .resizable()
             .interpolation(.high)
             .scaledToFill()
+    }
+}
+
+private struct SettingsTabIconStylePicker: View {
+    @Binding var selection: String
+    let isCompact: Bool
+
+    var body: some View {
+        Group {
+            if isCompact {
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: 80), alignment: .top)],
+                    alignment: .leading,
+                    spacing: 12
+                ) {
+                    ForEach(TabIconStyle.allCases) { choice in
+                        optionCard(choice)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                HStack(alignment: .top, spacing: 16) {
+                    ForEach(TabIconStyle.allCases) { choice in
+                        optionCard(choice)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .topTrailing)
+            }
+        }
+    }
+
+    private func optionCard(_ choice: TabIconStyle) -> some View {
+        let isSelected = choice.rawValue == selection
+
+        return Button {
+            selection = choice.rawValue
+        } label: {
+            VStack(spacing: 7) {
+                Image(choice.artworkName)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFill()
+                    .frame(width: 75, height: 50)
+                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .strokeBorder(.primary.opacity(0.12), lineWidth: 1)
+                    }
+                    .padding(3)
+                    .overlay {
+                        if isSelected {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(Color.accentColor, lineWidth: 2.5)
+                        }
+                    }
+
+                Text(choice.settingsTitle)
+                    .font(.system(size: 11, weight: isSelected ? .medium : .regular))
+                    .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(choice.settingsHelp)
+        .accessibilityLabel(choice.settingsTitle)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+private extension TabIconStyle {
+    var settingsTitle: String {
+        switch self {
+        case .plain: "Plain"
+        case .boxed: "Boxed"
+        case .soft: "Soft"
+        }
+    }
+
+    var settingsHelp: String {
+        switch self {
+        case .plain: "Show tab icons without a background"
+        case .boxed: "Show tab icons on a raised gray tile"
+        case .soft: "Show tab icons on a soft translucent tile"
+        }
+    }
+
+    var artworkName: String {
+        switch self {
+        case .plain: "TabIconStylePlain"
+        case .boxed: "TabIconStyleBoxed"
+        case .soft: "TabIconStyleSoft"
+        }
     }
 }
 

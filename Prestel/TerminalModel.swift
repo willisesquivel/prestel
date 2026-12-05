@@ -210,6 +210,7 @@ final class TerminalModel: ObservableObject {
     @Published private(set) var selectedTabIDs: Set<UUID> = []
     @Published private(set) var splits: [SplitState] = []
     @Published private(set) var folders: [TabFolder] = []
+    @Published private(set) var showsTabShortcutHints = false
     @Published var searchText = ""
     /// Find-in-terminal bar state for this window's selected terminal.
     let find = TerminalFind()
@@ -324,6 +325,25 @@ final class TerminalModel: ObservableObject {
     }
     var sidebarVisualIDs: [UUID] {
         SidebarOutline.visualIDs(in: sidebarSections)
+    }
+
+    func setTabShortcutHintsVisible(_ visible: Bool) {
+        guard showsTabShortcutHints != visible else { return }
+        showsTabShortcutHints = visible
+    }
+
+    func tabShortcutNumber(for id: UUID) -> Int? {
+        let sections = SidebarOutline.sections(
+            tabs: tabs,
+            splits: splits,
+            folders: folders,
+            selectedID: selectedID,
+            query: ""
+        )
+        let order = SidebarOutline.tabOrder(in: sections)
+        guard let index = order.firstIndex(of: id) else { return nil }
+        if index < 8 { return index + 1 }
+        return index == order.count - 1 ? 9 : nil
     }
     var canGoBack: Bool { historyIndex > 0 }
     var canGoForward: Bool { historyIndex + 1 < history.count }

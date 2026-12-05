@@ -990,10 +990,13 @@ enum TabDragPreview {
         NSColor.controlAccentColor.setFill()
         NSBezierPath(roundedRect: plate, xRadius: plateCornerRadius, yRadius: plateCornerRadius).fill()
 
-        if SidebarDefaults.boxesIcons {
-            TerminalProgramIconArt.drawBox(symbol, in: iconRect)
-        } else {
+        switch SidebarDefaults.currentTabIconStyle {
+        case .plain:
             TerminalProgramIconArt.draw(symbol, in: iconRect.insetBy(dx: 3, dy: 3), color: .labelColor)
+        case .boxed:
+            TerminalProgramIconArt.drawBox(symbol, in: iconRect)
+        case .soft:
+            TerminalProgramIconArt.drawSoftBox(symbol, in: iconRect)
         }
 
         let font = NSFont.systemFont(ofSize: 13, weight: .medium)
@@ -1258,7 +1261,13 @@ final class TabRowHitNSView: NSView, NSDraggingSource {
     var folderDestinations: [(title: String, handler: () -> Void)] = []
     var allowsDrag = true
     var fillsHeight = false
-    var closeButtonEnabled = true
+    var closeButtonEnabled = true {
+        didSet {
+            if closeButtonEnabled != oldValue {
+                updateCloseChrome()
+            }
+        }
+    }
     var closeButtonCenterYFromTop: CGFloat?
     var isFolder = false
 

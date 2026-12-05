@@ -135,13 +135,33 @@ final class SidebarGitStatsModel: ObservableObject {
     }
 }
 
+enum TabIconStyle: String, CaseIterable, Identifiable {
+    case plain
+    case boxed
+    case soft
+
+    var id: String { rawValue }
+}
+
 enum SidebarDefaults {
     static let activityView = "sidebarActivityView"
     static let settledCollapsed = "sidebarSettledCollapsed"
     static let boxedIcons = "sidebarBoxedIcons"
+    static let tabIconStyle = "sidebarTabIconStyle"
 
-    static var boxesIcons: Bool {
-        UserDefaults.standard.object(forKey: boxedIcons) as? Bool ?? true
+    static var defaultTabIconStyle: TabIconStyle {
+        if let legacy = UserDefaults.standard.object(forKey: boxedIcons) as? Bool, !legacy {
+            return .plain
+        }
+        return .boxed
+    }
+
+    static var currentTabIconStyle: TabIconStyle {
+        if let raw = UserDefaults.standard.string(forKey: tabIconStyle),
+           let style = TabIconStyle(rawValue: raw) {
+            return style
+        }
+        return defaultTabIconStyle
     }
 }
 
@@ -726,6 +746,7 @@ private struct SettledRow: View {
         .help("\(session.displayTitle) — \(session.directory)")
         .accessibilityLabel("\(session.displayTitle), settled")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .geometryGroup()
         .sidebarRowMatch(.settled(session.id))
         .sidebarFlightFrame(
             session.id,
@@ -1125,6 +1146,11 @@ private struct ActivityTabRow: View {
         isSettled ? TabCloseMetrics.side * 2 + 4 : TabCloseMetrics.side
     }
 
+    private var shortcutHint: Int? {
+        guard model.showsTabShortcutHints, !isSettled else { return nil }
+        return model.tabShortcutNumber(for: session.id)
+    }
+
     private var isOpenTerminal: Bool {
         !isSettled && session.kind == .terminal
     }
@@ -1170,9 +1196,14 @@ private struct ActivityTabRow: View {
                     )
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(.trailing, isHovered ? trailingAccessoryWidth + TabCloseMetrics.trailingInset : 0)
+                .padding(.trailing, isHovered && shortcutHint == nil ? trailingAccessoryWidth + TabCloseMetrics.trailingInset : 0)
                 .animation(.easeInOut(duration: TabCloseMetrics.fadeDuration), value: isHovered)
                 detailLine
+            }
+            if let shortcutHint {
+                SidebarShortcutHint(number: shortcutHint)
+                    .padding(.top, 1)
+                    .transition(.opacity)
             }
             Spacer(minLength: 0)
             if session.attention != nil {
@@ -1203,6 +1234,7 @@ private struct ActivityTabRow: View {
         }
         .padding(.vertical, rowGapShare)
         .contentShape(Rectangle())
+        .animation(.easeOut(duration: 0.12), value: shortcutHint)
         .background {
             GeometryReader { proxy in
                 Color.clear.preference(
@@ -1229,6 +1261,7 @@ private struct ActivityTabRow: View {
 
     var body: some View {
         rowWithOverlays
+            .geometryGroup()
             .sidebarRowMatch(isSettled ? .settled(session.id) : .tab(session.id), enabled: usesRowMatch)
             .sidebarFlightFrame(
                 session.id,
@@ -1303,7 +1336,7 @@ private struct ActivityTabRow: View {
             folderDestinations: folderDestinations,
             allowsDrag: true,
             fillsHeight: true,
-            closeButtonEnabled: true,
+            closeButtonEnabled: shortcutHint == nil,
             closeButtonCenterYFromTop: rowGapShare + Self.verticalPadding + Self.titleLineHeight / 2,
             isFolder: false
         )
