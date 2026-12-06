@@ -68,5 +68,14 @@
       <enclosure url="https://github.com/willisesquivel/prestel/releases/download/v0.1.6.2/Prestel-0.1.6.2.dmg" sparkle:edSignature="vNvB3ALtZscXm72HRFeurJVAQOOCT3QUOdw0Zosi0Fh0mW7dDqeaICPod7WWXoxFyuNvRaqfKxaUx9m/wAWRDg==" length="15165879" type="application/octet-stream"/>
       <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
     </item>
+      <item>
+      <title>Prestel 0.1.6.3</title>
+      <link>https://github.com/willisesquivel/prestel/releases/tag/v0.1.6.3</link>
+      <sparkle:version>0.1.6.3</sparkle:version>
+      <sparkle:shortVersionString>0.1.6.3</sparkle:shortVersionString>
+      <pubDate>Sun, 06 Dec 2026 22:43:00 +0000</pubDate>
+      <enclosure url="https://github.com/willisesquivel/prestel/releases/download/v0.1.6.3/Prestel-0.1.6.3.dmg" sparkle:edSignature="VFDFTTHZ+Wlw2kiLoQnXXXfJps327gU1eLq2ipYQuT5AhYWrJ6Ak7ydKaZ6zgXS5/0ojywPqbczUbMnxDQFOAg==" length="15261623" type="application/octet-stream"/>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+    </item>
   </channel>
 </rss>
